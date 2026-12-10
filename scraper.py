@@ -369,3 +369,54 @@ def enrich_listing_details(
         details_fetched=True,
     )
 
+
+def fetch_market_comps(
+    platform: str,
+    model_query: str,
+    exclude_item_id: str = "",
+    min_price_eur: float = 25.0,
+    limit: int = 20,
+    request_delay_seconds: float = 0.3,
+) -> dict[str, float | int] | None:
+    """
+    Query live listings on the same platform for comparable asking prices.
+
+    Returns {'count': int, 'min_eur': float, 'median_eur': float} or None.
+    """
+    q = model_query.strip()
+    if len(q) < 3:
+        return None
+
+    comps = fetch_listings(
+        platform=platform,
+        query=q,
+        search_name=f"Marktcheck:{q}",
+        limit=limit,
+        request_delay_seconds=request_delay_seconds,
+    )
+    prices = sorted(
+        l.price_eur
+        for l in comps
+        if l.item_id != exclude_item_id
+        and not l.is_commercial
+        and not l.is_reserved
+        and l.price_eur is not None
+        and l.price_eur >= min_price_eur
+    )
+    if len(prices) < 2:
+        return None
+
+    # Trim extreme lowest/highest outlier when >= 5 comps for a clean market signal
+    trimmed = prices[1:-1] if len(prices) >= 5 else prices
+    mid = len(trimmed) // 2
+    if len(trimmed) % 2 == 1:
+        median_val = trimmed[mid]
+    else:
+        median_val = (trimmed[mid - 1] + trimmed[mid]) / 2.0
+
+    return {
+        "count": len(prices),
+        "min_eur": round(float(trimmed[0]), 0),
+        "median_eur": round(float(median_val), 0),
+    }
+
