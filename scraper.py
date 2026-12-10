@@ -61,10 +61,13 @@ class Listing:
     is_reserved: bool
     condition: str | None
     search_name: str
+    seller_id: str = ""
+    image_urls: tuple[str, ...] = ()
     latitude: float | None = None
     longitude: float | None = None
     distance_from_home_km: float | None = None
     is_local: bool = False
+    previous_price_eur: float | None = None
     highest_bid_eur: float | None = None
     min_bid_eur: float | None = None
     details_fetched: bool = False
@@ -95,21 +98,32 @@ def _extract_condition(raw: dict[str, Any]) -> str | None:
     return None
 
 
-def _extract_image_url(raw: dict[str, Any]) -> str | None:
-    pictures = raw.get("pictures") or []
-    if pictures and isinstance(pictures[0], dict):
+def _extract_image_urls(raw: dict[str, Any], max_images: int = 3) -> tuple[str, ...]:
+    urls: list[str] = []
+    for pic in raw.get("pictures") or []:
+        if not isinstance(pic, dict):
+            continue
         for key in ("largeUrl", "mediumUrl", "extraExtraLargeUrl", "url"):
-            val = pictures[0].get(key)
+            val = pic.get(key)
             if val:
-                return str(val)
+                u = str(val)
+                if u.startswith("//"):
+                    u = f"https:{u}"
+                if u not in urls:
+                    urls.append(u)
+                break
+        if len(urls) >= max_images:
+            return tuple(urls)
 
-    image_urls = raw.get("imageUrls") or []
-    if image_urls:
-        url = str(image_urls[0])
-        if url.startswith("//"):
-            return f"https:{url}"
-        return url
-    return None
+    for raw_url in raw.get("imageUrls") or []:
+        u = str(raw_url)
+        if u.startswith("//"):
+            u = f"https:{u}"
+        if u and u not in urls:
+            urls.append(u)
+        if len(urls) >= max_images:
+            break
+    return tuple(urls)
 
 
 def _parse_listing(platform: str, raw: dict[str, Any], search_name: str) -> Listing | None:
@@ -158,6 +172,7 @@ def _parse_listing(platform: str, raw: dict[str, Any], search_name: str) -> List
 
     seller_info = raw.get("sellerInformation") or {}
     seller_name = str(seller_info.get("sellerName") or "Onbekend")
+    seller_id = str(seller_info.get("sellerId") or "").strip()
     is_commercial = bool(
         item_id.lower().startswith("a")
         or seller_info.get("showWebsiteUrl")
@@ -167,6 +182,8 @@ def _parse_listing(platform: str, raw: dict[str, Any], search_name: str) -> List
     description = str(
         raw.get("categorySpecificDescription") or raw.get("description") or ""
     ).strip()
+
+    image_urls = _extract_image_urls(raw, max_images=3)
 
     return Listing(
         platform=platform,
@@ -180,12 +197,14 @@ def _parse_listing(platform: str, raw: dict[str, Any], search_name: str) -> List
         distance_km=distance_km,
         date_label=str(raw.get("date") or ""),
         url=full_url,
-        image_url=_extract_image_url(raw),
+        image_url=image_urls[0] if image_urls else None,
         seller_name=seller_name,
         is_commercial=is_commercial,
         is_reserved=bool(raw.get("reserved")),
         condition=_extract_condition(raw),
         search_name=search_name,
+        seller_id=seller_id,
+        image_urls=image_urls,
         latitude=latitude,
         longitude=longitude,
     )
