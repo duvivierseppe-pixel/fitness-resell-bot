@@ -3,6 +3,14 @@
     "bot_token": "PLAK_HIER_JE_TELEGRAM_BOT_TOKEN",
     "chat_id": "PLAK_HIER_JE_TELEGRAM_CHAT_ID"
   },
+  "home_location": {
+    "name": "Tremelo",
+    "latitude": 50.9912,
+    "longitude": 4.7031,
+    "local_radius_km": 30,
+    "local_min_estimated_profit_eur": 100,
+    "local_min_resale_for_bidding_eur": 300
+  },
   "ai_valuation": {
     "enabled": true,
     "api_key": "PLAK_HIER_JE_GEMINI_API_KEY",
@@ -258,28 +266,129 @@
       ]
     },
     {
-      "name": "Grote partij halterschijven / bumper plates (>=100 kg, <=€1,40/kg)",
+      "name": "Grote partij halterschijven / bumper plates (>=100 kg, lokaal >=30 kg)",
       "query": "halterschijven",
       "category_id": 784,
       "enabled": true,
       "limit": 35,
       "min_price_eur": 80,
+      "local_min_price_eur": 25,
       "max_price_eur": 1200,
       "max_price_per_kg": 1.4,
       "min_weight_kg": 100,
+      "local_min_weight_kg": 30,
       "require_weight_for_kg_rule": true
     },
     {
-      "name": "Professionele dumbbellset met rek (>=100 kg, <=€1,60/kg)",
+      "name": "Professionele dumbbellset met rek (>=100 kg, lokaal >=30 kg)",
       "query": "dumbbells",
       "category_id": 784,
       "enabled": true,
       "limit": 35,
       "min_price_eur": 100,
+      "local_min_price_eur": 30,
       "max_price_eur": 1500,
       "max_price_per_kg": 1.6,
       "min_weight_kg": 100,
+      "local_min_weight_kg": 30,
       "require_weight_for_kg_rule": true
+    },
+    {
+      "name": "Verstelbare dumbbells rond Tremelo (Bowflex / PowerBlock / NuoBell)",
+      "query": "bowflex dumbbells",
+      "category_id": 784,
+      "platforms": ["2dehands"],
+      "postcode": "3120",
+      "distance_km": 30,
+      "enabled": true,
+      "local_only": true,
+      "limit": 25,
+      "min_price_eur": 30,
+      "max_price_eur": 400,
+      "allow_no_price": true
+    },
+    {
+      "name": "PowerBlock / NuoBell rond Tremelo",
+      "query": "powerblock",
+      "category_id": 784,
+      "platforms": ["2dehands"],
+      "postcode": "3120",
+      "distance_km": 30,
+      "enabled": true,
+      "local_only": true,
+      "limit": 25,
+      "min_price_eur": 30,
+      "max_price_eur": 500,
+      "allow_no_price": true,
+      "must_include_any": [
+        "dumbbell",
+        "dumbell",
+        "gewichten",
+        "sport",
+        "exp",
+        "pro"
+      ],
+      "exclude_keywords": [
+        "standaard alleen",
+        "alleen rek",
+        "powerstand"
+      ]
+    },
+    {
+      "name": "Wahoo Kickr / Tacx Neo rond Tremelo",
+      "query": "wahoo kickr",
+      "category_id": 784,
+      "platforms": ["2dehands"],
+      "postcode": "3120",
+      "distance_km": 30,
+      "enabled": true,
+      "local_only": true,
+      "limit": 25,
+      "min_price_eur": 50,
+      "max_price_eur": 500,
+      "allow_no_price": true,
+      "must_include_any": [
+        "kickr",
+        "core",
+        "move",
+        "bike"
+      ],
+      "exclude_keywords": [
+        "snap",
+        "headwind",
+        "climb",
+        "mat",
+        "adapter",
+        "cassette"
+      ]
+    },
+    {
+      "name": "Fitnessbank / Halterbank rond Tremelo",
+      "query": "halterbank",
+      "category_id": 784,
+      "platforms": ["2dehands"],
+      "postcode": "3120",
+      "distance_km": 30,
+      "enabled": true,
+      "local_only": true,
+      "limit": 25,
+      "min_price_eur": 25,
+      "max_price_eur": 300,
+      "allow_no_price": true
+    },
+    {
+      "name": "Fitnessmateriaal rond Tremelo (algemeen, 30 km)",
+      "query": "fitness",
+      "category_id": 784,
+      "platforms": ["2dehands"],
+      "postcode": "3120",
+      "distance_km": 30,
+      "enabled": true,
+      "local_only": true,
+      "limit": 30,
+      "min_price_eur": 40,
+      "max_price_eur": 800,
+      "allow_no_price": true
     }
   ]
 }
