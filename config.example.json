@@ -6,12 +6,15 @@
   "ai_valuation": {
     "enabled": true,
     "api_key": "PLAK_HIER_JE_GEMINI_API_KEY",
-    "model": "gemini-3.5-flash-lite",
-    "fallback_model": "gemini-3-flash-preview",
+    "model": "gemini-3-flash-preview",
+    "fallback_model": "gemini-3.5-flash-lite",
     "max_percent_of_retail": 50,
     "min_estimated_profit_eur": 350,
-    "min_resale_for_bidding_eur": 750,
+    "min_resale_for_bidding_eur": 850,
     "min_confidence": "medium",
+    "min_confidence_bidding": "high",
+    "min_resale_demand": "high",
+    "use_vision": true,
     "max_ai_calls_per_run": 35,
     "request_delay_seconds": 1.0
   },
