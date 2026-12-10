@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 
+from ai_evaluator import verify_valuation_rules
 from deals import estimate_total_weight_kg, evaluate_listing
 from scraper import Listing
 
@@ -119,6 +120,82 @@ class TestDealEvaluation(unittest.TestCase):
             free_bench, {"max_price_eur": 70}, {"allow_free": True}
         )
         self.assertIsNotNone(free_match)
+
+    def test_ai_valuation_rejects_over_50pct_or_low_profit(self) -> None:
+        # Rogue Ohio Bar at €395 with ~€480 retail (~82% of retail) -> MUST reject
+        ohio_bar = make_listing(title="Rogue Ohio Bar 20KG", price_eur=395.0)
+        parsed = {
+            "product_summary": "Rogue Ohio Bar 20kg Cerakote",
+            "is_real_fitness_equipment": True,
+            "estimated_retail_eur": 480,
+            "estimated_resale_eur": 360,
+            "confidence": "high",
+            "reasoning_nl": "Te dicht bij nieuwprijs.",
+            "suggested_opening_offer_eur": 180,
+            "suggested_message_nl": "Hoi!",
+        }
+        self.assertIsNone(verify_valuation_rules(ohio_bar, parsed, 50.0, 350.0, 750.0))
+
+        # Good % of retail (40%), but only €180 profit (< €350 min) -> MUST reject
+        small_deal = make_listing(title="Bowflex 552i", price_eur=160.0)
+        parsed_small = {
+            "product_summary": "Bowflex 552i dumbbells",
+            "is_real_fitness_equipment": True,
+            "estimated_retail_eur": 400,
+            "estimated_resale_eur": 340,
+            "confidence": "high",
+            "reasoning_nl": "Te kleine winstmarge.",
+            "suggested_opening_offer_eur": 100,
+            "suggested_message_nl": "Hoi!",
+        }
+        self.assertIsNone(
+            verify_valuation_rules(small_deal, parsed_small, 50.0, 350.0, 750.0)
+        )
+
+    def test_ai_valuation_accepts_big_flip_and_bidding(self) -> None:
+        # Big homegym €900 vs €3000 retail (30%) and €1650 resale (+€750 profit) -> ACCEPT
+        big_gym = make_listing(
+            title="Complete Rogue Monster Lite Homegym + 200kg bumpers",
+            price_eur=900.0,
+        )
+        parsed_big = {
+            "product_summary": "Rogue Monster Lite Homegym + 200kg",
+            "is_real_fitness_equipment": True,
+            "estimated_retail_eur": 3000,
+            "estimated_resale_eur": 1650,
+            "confidence": "high",
+            "reasoning_nl": "Sterke set met hoge doorverkoopwaarde.",
+            "suggested_opening_offer_eur": 800,
+            "suggested_message_nl": "Hoi! Kan ik dit weekend komen ophalen voor €800?",
+        }
+        val = verify_valuation_rules(big_gym, parsed_big, 50.0, 350.0, 750.0)
+        self.assertIsNotNone(val)
+        assert val is not None
+        self.assertEqual(val.percent_of_retail, 30.0)
+        self.assertEqual(val.estimated_profit_eur, 750.0)
+
+        # Bidding listing with €1200 resale -> ACCEPT with low opening offer message
+        bid_rack = make_listing(
+            title="Rogue RML-390F Flat Foot Rack + bumpers",
+            price_eur=None,
+            price_type="FAST_BID",
+        )
+        parsed_bid = {
+            "product_summary": "Rogue RML-390F Rack + bumpers",
+            "is_real_fitness_equipment": True,
+            "estimated_retail_eur": 2000,
+            "estimated_resale_eur": 1200,
+            "confidence": "high",
+            "reasoning_nl": "Veelgevraagd Rogue rack, goed door te verkopen.",
+            "suggested_opening_offer_eur": 650,
+            "suggested_message_nl": "Hoi! Ik kan het rack snel ophalen voor €650, akkoord?",
+        }
+        val_bid = verify_valuation_rules(bid_rack, parsed_bid, 50.0, 350.0, 750.0)
+        self.assertIsNotNone(val_bid)
+        assert val_bid is not None
+        self.assertIsNone(val_bid.percent_of_retail)
+        self.assertGreaterEqual(val_bid.estimated_profit_eur or 0, 350.0)
+        self.assertIsNotNone(val_bid.suggested_message_nl)
 
 
 if __name__ == "__main__":
