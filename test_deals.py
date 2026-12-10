@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ai_evaluator import verify_valuation_rules
 from deals import DealMatch, estimate_total_weight_kg, evaluate_listing
-from notifier import format_deal_html
+from notifier import build_deal_reply_markup, format_deal_html
 from scraper import Listing, haversine_km
 from storage import ListingStore
 
@@ -417,6 +417,15 @@ class TestDealEvaluation(unittest.TestCase):
         self.assertIn("☕", msg)
         self.assertIn("Marktcheck (9 online)", msg)
         self.assertIn("Doorverkooptip", msg)
+        # Ensure HTML tags are always balanced and caption stays under Telegram's 1024-char limit
+        self.assertLessEqual(len(msg), 1024)
+        self.assertEqual(msg.count("<code>"), msg.count("</code>"))
+        self.assertEqual(msg.count("<b>"), msg.count("</b>"))
+        markup = build_deal_reply_markup(
+            DealMatch(listing=sage, reason="test", ai_valuation=val_with_comps)
+        )
+        self.assertIn("inline_keyboard", markup)
+        self.assertGreaterEqual(len(markup["inline_keyboard"]), 1)
 
 
 if __name__ == "__main__":
