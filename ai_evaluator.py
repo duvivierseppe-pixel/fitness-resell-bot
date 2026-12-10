@@ -43,6 +43,7 @@ class AIValuation:
     suggested_offer_eur: int | None
     suggested_message_nl: str | None
     market_search_query: str = ""
+    retail_price_source: str = ""
     market_comps_count: int | None = None
     market_comps_min_eur: float | None = None
     market_comps_median_eur: float | None = None
@@ -176,7 +177,7 @@ CRUCIALE REGELS (streng volgen):
    - Staat er bij `SEE_DESCRIPTION` of `FAST_BID` toch een prijs in de tekst? Vul die in bij `effective_asking_price_eur`. Als er nergens een prijs staat, zet `effective_asking_price_eur` op `null`.
    - Zet in `price_note_nl` een korte notitie als de prijs afwijkt van het prijsveld, anders `""`.
 2. **Realistische nieuwprijs & snelle doorverkoopwaarde (NL/BE):**
-   - `estimated_retail_eur`: realistische huidige nieuwprijs (of vergelijkbare vervangingswaarde) van precies dít model/deze set.
+   - `estimated_retail_eur`: de **ACTUELE laagste online straatprijs in NL/BE van vandaag** (bijv. Bol/Coolblue/Hornbach/Google Shopping) — **NOOIT oude introductie-/adviesprijzen van 2–5 jaar geleden gebruiken!** (Bijv. een Worx Landroid Vision M600 kost nieuw online vaak ~€600–€750, niet de oude introductieprijs van €1.200.)
    - `estimated_resale_eur`: conservatieve prijs waarvoor je dit **binnen 1–2 weken** op 2dehands/Marktplaats daadwerkelijk verkoopt (NIET de hoogste vraagprijs!).
    - **VALKUILEN PER CATEGORIE (streng afwijzen of fors afwaarderen):**
      - *Fitness:* Oude (8–15 jaar oude) commerciële loopbanden/hometrainers/crosstrainers (Matrix/Technogym), gescheurde bekleding, oude PM2/PM3 monitors → `resale_demand: "low"`.
