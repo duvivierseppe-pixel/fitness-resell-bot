@@ -15,7 +15,7 @@ from typing import Any
 from ai_evaluator import GeminiValuator, TransientAIError
 from deals import DealMatch, evaluate_listing
 from notifier import TelegramNotifier
-from scraper import PLATFORM_CONFIG, fetch_listings
+from scraper import PLATFORM_CONFIG, enrich_listing_details, fetch_listings
 from storage import ListingStore
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -99,14 +99,17 @@ def _build_valuator(config: dict[str, Any]) -> GeminiValuator | None:
     api_key = os.environ.get("GEMINI_API_KEY") or str(ai_cfg.get("api_key") or "")
     valuator = GeminiValuator(
         api_key=api_key,
-        model=str(ai_cfg.get("model") or "gemini-3.5-flash-lite"),
-        fallback_model=str(ai_cfg.get("fallback_model") or "gemini-3-flash-preview"),
+        model=str(ai_cfg.get("model") or "gemini-3-flash-preview"),
+        fallback_model=str(ai_cfg.get("fallback_model") or "gemini-3.5-flash-lite"),
         max_percent_of_retail=float(ai_cfg.get("max_percent_of_retail", 50.0)),
         min_estimated_profit_eur=float(ai_cfg.get("min_estimated_profit_eur", 350.0)),
         min_resale_for_bidding_eur=float(
-            ai_cfg.get("min_resale_for_bidding_eur", 750.0)
+            ai_cfg.get("min_resale_for_bidding_eur", 850.0)
         ),
         min_confidence=str(ai_cfg.get("min_confidence") or "medium"),
+        min_confidence_bidding=str(ai_cfg.get("min_confidence_bidding") or "high"),
+        min_resale_demand=str(ai_cfg.get("min_resale_demand") or "high"),
+        use_vision=bool(ai_cfg.get("use_vision", True)),
         request_delay_seconds=float(ai_cfg.get("request_delay_seconds", 1.0)),
     )
     if not valuator.is_configured:
@@ -225,6 +228,13 @@ def run_bot(
                             continue
 
                         total_ai_checked += 1
+                        # Fetch full untruncated description + current bids before AI valuation
+                        listing = enrich_listing_details(listing)
+                        if global_filters.get("exclude_reserved", True) and listing.is_reserved:
+                            if not dry_run:
+                                store.mark_seen(listing, notified=False, deal_reason="reserved")
+                            continue
+
                         try:
                             valuation = valuator.evaluate(listing)
                         except TransientAIError as exc:
@@ -252,6 +262,7 @@ def run_bot(
                         )
                         match = replace(
                             match,
+                            listing=listing,
                             reason=f"{pct_txt}, geschatte winst ~€{valuation.estimated_profit_eur:g}",
                             ai_valuation=valuation,
                         )
