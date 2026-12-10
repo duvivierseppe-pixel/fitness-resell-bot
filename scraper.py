@@ -384,6 +384,32 @@ def enrich_listing_details(
     )
 
 
+def _single_platform_comp_prices(
+    platform: str,
+    query: str,
+    exclude_item_id: str,
+    min_price_eur: float,
+    limit: int,
+    request_delay_seconds: float,
+) -> list[float]:
+    comps = fetch_listings(
+        platform=platform,
+        query=query,
+        search_name=f"Marktcheck:{query}",
+        limit=limit,
+        request_delay_seconds=request_delay_seconds,
+    )
+    return [
+        l.price_eur
+        for l in comps
+        if l.item_id != exclude_item_id
+        and not l.is_commercial
+        and not l.is_reserved
+        and l.price_eur is not None
+        and l.price_eur >= min_price_eur
+    ]
+
+
 def fetch_market_comps(
     platform: str,
     model_query: str,
@@ -393,33 +419,46 @@ def fetch_market_comps(
     request_delay_seconds: float = 0.3,
 ) -> dict[str, float | int] | None:
     """
-    Query live listings on the same platform for comparable asking prices.
-
-    Returns {'count': int, 'min_eur': float, 'median_eur': float} or None.
+    Query live listings for comparable asking prices, with cross-platform (2dehands + Marktplaats)
+    and slightly broadened query fallback when exact query has < 3 matches.
     """
     q = model_query.strip()
     if len(q) < 3:
         return None
 
-    comps = fetch_listings(
-        platform=platform,
-        query=q,
-        search_name=f"Marktcheck:{q}",
-        limit=limit,
-        request_delay_seconds=request_delay_seconds,
+    other = "marktplaats" if platform == "2dehands" else "2dehands"
+    prices = _single_platform_comp_prices(
+        platform, q, exclude_item_id, min_price_eur, limit, request_delay_seconds
     )
-    prices = sorted(
-        l.price_eur
-        for l in comps
-        if l.item_id != exclude_item_id
-        and not l.is_commercial
-        and not l.is_reserved
-        and l.price_eur is not None
-        and l.price_eur >= min_price_eur
-    )
+
+    # Cross-platform fallback if primary platform has fewer than 3 comps
+    if len(prices) < 3:
+        prices.extend(
+            _single_platform_comp_prices(
+                other, q, exclude_item_id, min_price_eur, limit, request_delay_seconds
+            )
+        )
+
+    # Broaden query (drop last token, e.g. specific model code) if still < 3 comps
+    words = q.split()
+    if len(prices) < 3 and len(words) >= 3:
+        broader = " ".join(words[:-1])
+        prices.extend(
+            _single_platform_comp_prices(
+                platform, broader, exclude_item_id, min_price_eur, limit, request_delay_seconds
+            )
+        )
+        if len(prices) < 3:
+            prices.extend(
+                _single_platform_comp_prices(
+                    other, broader, exclude_item_id, min_price_eur, limit, request_delay_seconds
+                )
+            )
+
     if len(prices) < 2:
         return None
 
+    prices.sort()
     # Trim extreme lowest/highest outlier when >= 5 comps for a clean market signal
     trimmed = prices[1:-1] if len(prices) >= 5 else prices
     mid = len(trimmed) // 2
@@ -433,4 +472,99 @@ def fetch_market_comps(
         "min_eur": round(float(trimmed[0]), 0),
         "median_eur": round(float(median_val), 0),
     }
+
+
+_ACCESSORY_WORDS = (
+    "standaard",
+    "dock",
+    "dok",
+    "oplaadstation",
+    "laadstation",
+    "hoes",
+    "case",
+    "tas",
+    "kabel",
+    "adapter",
+    "filter",
+    "borstel",
+    "cleaning kit",
+    "reiniging",
+    "mesjes",
+    "onderdeel",
+    "vervang",
+    "bandje",
+    "screenprotector",
+    "controller",
+)
+_LD_JSON_RE = re.compile(
+    r'<script type="application/ld\+json"[^>]*>(.*?)</script>', re.DOTALL
+)
+
+
+def fetch_coolblue_retail_price(
+    model_query: str,
+    min_plausible_eur: float = 80.0,
+    timeout_seconds: int = 10,
+) -> tuple[str, float] | None:
+    """
+    Look up live Belgian new retail price on Coolblue.be via standard Schema.org JSON-LD.
+
+    Returns (product_name, lowest_matching_retail_eur) or None.
+    """
+    q = model_query.strip()
+    if len(q) < 4:
+        return None
+
+    tokens = [t.lower() for t in re.findall(r"[a-zA-Z0-9]{2,}", q)]
+    if len(tokens) < 2:
+        return None
+
+    url = "https://www.coolblue.be/nl/zoeken?query=" + urllib.parse.quote_plus(q)
+    headers = dict(DEFAULT_HEADERS)
+    headers["Accept"] = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    headers["Accept-Language"] = "nl-BE,nl;q=0.9"
+
+    try:
+        with urllib.request.urlopen(
+            urllib.request.Request(url, headers=headers), timeout=timeout_seconds
+        ) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError):
+        return None
+
+    best_match: tuple[str, float] | None = None
+    for raw_ld in _LD_JSON_RE.findall(body):
+        try:
+            data = json.loads(raw_ld)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(data, dict) or data.get("@type") != "ItemList":
+            continue
+        for el in (data.get("itemListElement") or [])[:10]:
+            if not isinstance(el, dict):
+                continue
+            name = str(el.get("name") or "").strip()
+            name_low = name.lower()
+            if not name or any(acc in name_low for acc in _ACCESSORY_WORDS):
+                continue
+            # Require at least the first token (brand) + >=60% of query tokens to appear in product name
+            if tokens[0] not in name_low:
+                continue
+            matched = sum(1 for t in tokens if t in name_low)
+            if (matched / len(tokens)) < 0.6:
+                continue
+
+            offers = el.get("offers") or {}
+            raw_price = offers.get("price") or offers.get("lowPrice")
+            try:
+                price = float(raw_price)
+            except (TypeError, ValueError):
+                continue
+            if price < min_plausible_eur:
+                continue
+
+            if best_match is None or price < best_match[1]:
+                best_match = (name, round(price, 2))
+
+    return best_match
 
