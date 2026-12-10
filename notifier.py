@@ -40,7 +40,7 @@ def _format_price(match: DealMatch) -> str:
     return f"{_fmt_eur(listing.price_eur)} ({label})"
 
 
-def format_deal_html(match: DealMatch) -> str:
+def format_deal_html(match: DealMatch, home_name: str = "") -> str:
     """Format a DealMatch (with optional AI retail valuation & offer message) as Telegram HTML."""
     listing = match.listing
     platform_name = PLATFORM_CONFIG.get(listing.platform, {}).get(
@@ -48,12 +48,16 @@ def format_deal_html(match: DealMatch) -> str:
     )
 
     location_parts = [listing.city]
-    if listing.distance_km is not None:
+    if listing.distance_from_home_km is not None and home_name:
+        local_tag = " 🏠 (lokaal)" if listing.is_local else ""
+        location_parts.append(f"{listing.distance_from_home_km:g} km van {home_name}{local_tag}")
+    elif listing.distance_km is not None:
         location_parts.append(f"{listing.distance_km:g} km")
     location_str = " • ".join(location_parts)
 
+    local_badge = "🏠 LOKAAL " if listing.is_local else ""
     lines = [
-        f"🏋️ <b>[{html.escape(platform_name)}] {html.escape(listing.search_name)}</b>",
+        f"🏋️ <b>{local_badge}[{html.escape(platform_name)}] {html.escape(listing.search_name)}</b>",
         f"<b>{html.escape(listing.title)}</b>",
         "",
         f"💶 <b>Vraagprijs:</b> {html.escape(_format_price(match))}",
@@ -119,10 +123,17 @@ def format_deal_html(match: DealMatch) -> str:
 class TelegramNotifier:
     """Send notifications via a Telegram Bot token and chat_id."""
 
-    def __init__(self, bot_token: str, chat_id: str, timeout_seconds: int = 15) -> None:
+    def __init__(
+        self,
+        bot_token: str,
+        chat_id: str,
+        timeout_seconds: int = 15,
+        home_name: str = "",
+    ) -> None:
         self.bot_token = bot_token.strip()
         self.chat_id = str(chat_id).strip()
         self.timeout_seconds = timeout_seconds
+        self.home_name = home_name.strip()
 
     @property
     def is_configured(self) -> bool:
@@ -166,7 +177,7 @@ class TelegramNotifier:
         )
 
     def send_deal(self, match: DealMatch) -> bool:
-        caption = format_deal_html(match)
+        caption = format_deal_html(match, home_name=self.home_name)
         if match.listing.image_url:
             sent = self._post_json(
                 "sendPhoto",
