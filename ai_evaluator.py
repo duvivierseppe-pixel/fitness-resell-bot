@@ -9,9 +9,10 @@ import re
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
+from pokemon_checker import CardPriceResult, is_pokemon_listing, lookup_bundle_cards
 from scraper import DEFAULT_HEADERS, Listing
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,12 @@ class AIValuation:
     market_comps_count: int | None = None
     market_comps_min_eur: float | None = None
     market_comps_median_eur: float | None = None
+    pokemon_authenticity: str | None = None
+    pokemon_authenticity_note_nl: str | None = None
+    pokemon_condition_grade: str | None = None
+    pokemon_condition_note_nl: str | None = None
+    pokemon_cards: tuple[dict[str, str], ...] = ()
+    pokemon_card_prices: tuple[CardPriceResult, ...] = ()
 
 
 def _round_to_25(amount: float) -> int:
@@ -128,6 +135,25 @@ def _build_prompt(listing: Listing, min_profit_eur: float) -> str:
 
     condition = listing.condition or "Onbekend"
     desc = (listing.description or "")[:2000]
+    pokemon_mode = is_pokemon_listing(listing.search_name, listing.title)
+    pokemon_extra = ""
+    pokemon_json_fields = ""
+    if pokemon_mode:
+        pokemon_extra = """
+7. **EXTRA POKÉMON-CHECK (VERPLICHT bij Pokémon-advertenties):**
+   - Inspecteer elke foto scherp op **nepkaarten (fakes)**:
+     - Ontbrekende reliëf-textuur op Full Art / VMAX / Alt Art / GX / SIR kaarten → verdacht!
+     - Verticale regenboog-/olieglans over de hele kaart, foute randkleur/dikte, verkeerd lettertype, spelfouten, onrealistische HP (bijv. 9999), gouden/zilveren/zwarte plastic AliExpress-kaarten → `pokemon_authenticity: "likely_fake"`.
+     - Geef `pokemon_authenticity`: `"likely_real"` (duidelijk originele kaarten/textuur/randen), `"uncertain"` (te wazige foto's of twijfel), of `"likely_fake"` (duidelijk namaak/AliExpress/proxy).
+   - Schat de **Cardmarket-staat** in (`pokemon_condition_grade`): `"NM"`, `"EX"`, `"GD"`, `"LP"`, `"PL"`, `"PO"`, `"MIXED"` of `"UNKNOWN"` (let op whitening op randen/hoeken, krassen, kreuken, sleeves/toploaders).
+   - Noem in `pokemon_cards` tot maximaal 6 duidelijk leesbare/herkenbare waardevolle kaarten uit de foto's of tekst als `[{"name": "Umbreon VMAX", "number": "215"}]` (gebruik de Engelse kaartnaam + kaartnummer linksonder/rechtsonder indien zichtbaar; laat leeg `[]` als alleen vage bulk of sealed box).
+"""
+        pokemon_json_fields = """,
+  "pokemon_authenticity": "likely_real|uncertain|likely_fake",
+  "pokemon_authenticity_note_nl": "korte uitleg (max 1 zin) over echtheid/textuur/randen",
+  "pokemon_condition_grade": "NM|EX|GD|LP|PL|PO|MIXED|UNKNOWN",
+  "pokemon_condition_note_nl": "korte uitleg (max 1 zin) over staat/sleeves/whitening",
+  "pokemon_cards": [{"name": "string", "number": "string"}]"""
 
     return f"""Je bent een keiharde, realistische tweedehands reseller in Nederland en België (2dehands & Marktplaats) gespecialiseerd in fitnessmateriaal, professioneel gereedschap, fietsen, koffiemachines, Apple/audio/gaming, Pokémon/Nintendo, tuin/BBQ en design.
 Je koopt ALLEEN als je echt snel en betrouwbaar minstens €{int(min_profit_eur)} netto winst kunt maken. Liever 10 twijfelgevallen afwijzen dan 1 slechte deal doorsturen!
@@ -166,7 +192,7 @@ CRUCIALE REGELS (streng volgen):
    - `"low"`: Oud, zwaar, beschadigd, onduidelijk/vaag, ontbrekende onderdelen, of lage vraag.
 4. **`is_valid_resell_item`:** `false` bij losse accessoires/kabels/hoezen, lege dozen, kleding, namaak/replica, defecte spullen of zakelijke nieuwprijzen.
 5. **`confidence`:** `"high"` alleen als merk, exact model/inhoud én staat duidelijk blijken uit foto's + tekst. Bij vage advertenties zonder details ALTIJD `"low"`!
-6. **`suggested_opening_offer_eur`:** Een realistisch laag openingsbod waarmee je na doorverkoop minstens €{int(min_profit_eur)} winst overhoudt (altijd lager dan eventuele vraagprijs).
+6. **`suggested_opening_offer_eur`:** Een realistisch laag openingsbod waarmee je na doorverkoop minstens €{int(min_profit_eur)} winst overhoudt (altijd lager dan eventuele vraagprijs).{pokemon_extra}
 
 Antwoord UITSLUITEND met geldig JSON:
 {{
@@ -180,7 +206,7 @@ Antwoord UITSLUITEND met geldig JSON:
   "resale_demand": "high|medium|low",
   "confidence": "high|medium|low",
   "reasoning_nl": "string (max 2 nuchtere zinnen over echte marktwaarde, staat en risico's)",
-  "suggested_opening_offer_eur": 0
+  "suggested_opening_offer_eur": 0{pokemon_json_fields}
 }}"""
 
 
@@ -315,8 +341,9 @@ class GeminiValuator:
             else self.min_resale_for_bidding_eur
         )
         prompt = _build_prompt(listing, min_profit)
+        img_limit = 5 if is_pokemon_listing(listing.search_name, listing.title) else self.max_images
         image_parts = (
-            _fetch_images_inline_parts(listing, max_images=self.max_images)
+            _fetch_images_inline_parts(listing, max_images=img_limit)
             if self.use_vision
             else []
         )
@@ -337,7 +364,7 @@ class GeminiValuator:
                 f"Alle Gemini-modellen tijdelijk niet beschikbaar voor {listing.item_id}"
             )
 
-        return verify_valuation_rules(
+        valuation = verify_valuation_rules(
             listing=listing,
             parsed=parsed,
             max_percent_of_retail=self.max_percent_of_retail,
@@ -347,6 +374,36 @@ class GeminiValuator:
             min_confidence_bidding=self.min_confidence_bidding,
             min_resale_demand=self.min_resale_demand,
         )
+        if valuation is None:
+            return None
+
+        # Live Cardmarket EUR lookup via TCGdex for recognized Pokémon cards
+        if valuation.pokemon_cards:
+            card_prices = lookup_bundle_cards(
+                list(valuation.pokemon_cards),
+                condition_grade=valuation.pokemon_condition_grade or "UNKNOWN",
+                max_cards=6,
+            )
+            if card_prices:
+                valuation = replace(valuation, pokemon_card_prices=tuple(card_prices))
+                # Guardrail: if listing is a single recognized card and live Cardmarket adjusted price
+                # doesn't support needed profit, reject overestimate
+                if (
+                    len(valuation.pokemon_cards) == 1
+                    and len(card_prices) == 1
+                    and valuation.effective_asking_price_eur is not None
+                    and (card_prices[0].adjusted_eur - valuation.effective_asking_price_eur)
+                    < (min_profit * 0.65)
+                ):
+                    logger.info(
+                        "Cardmarket-check afgewezen: %s (prijs €%g vs live CM aangepast €%g)",
+                        listing.title,
+                        valuation.effective_asking_price_eur,
+                        card_prices[0].adjusted_eur,
+                    )
+                    return None
+
+        return valuation
 
 
 def verify_valuation_rules(
@@ -365,6 +422,27 @@ def verify_valuation_rules(
     )
     if not is_valid:
         return None
+
+    # Auto-reject obvious fake Pokémon cards/bundles
+    poke_auth = str(parsed.get("pokemon_authenticity") or "").strip().lower() or None
+    if poke_auth == "likely_fake":
+        return None
+    poke_auth_note = str(parsed.get("pokemon_authenticity_note_nl") or "").strip() or None
+    poke_cond = str(parsed.get("pokemon_condition_grade") or "").strip().upper() or None
+    poke_cond_note = str(parsed.get("pokemon_condition_note_nl") or "").strip() or None
+    raw_cards = parsed.get("pokemon_cards")
+    poke_cards: tuple[dict[str, str], ...] = ()
+    if isinstance(raw_cards, list):
+        cleaned_cards: list[dict[str, str]] = []
+        for item in raw_cards[:8]:
+            if isinstance(item, dict) and str(item.get("name") or "").strip():
+                cleaned_cards.append(
+                    {
+                        "name": str(item.get("name") or "").strip(),
+                        "number": str(item.get("number") or "").strip(),
+                    }
+                )
+        poke_cards = tuple(cleaned_cards)
 
     resale_demand = str(parsed.get("resale_demand") or "low").lower()
     if DEMAND_RANK.get(resale_demand, 0) < DEMAND_RANK.get(min_resale_demand, 2):
@@ -468,6 +546,11 @@ def verify_valuation_rules(
             suggested_offer_eur=suggested_offer if listing.price_type != "FREE" else None,
             suggested_message_nl=suggested_msg,
             market_search_query=market_search_query,
+            pokemon_authenticity=poke_auth,
+            pokemon_authenticity_note_nl=poke_auth_note,
+            pokemon_condition_grade=poke_cond,
+            pokemon_condition_note_nl=poke_cond_note,
+            pokemon_cards=poke_cards,
         )
 
     # Case B: True bidding with no price anywhere — must be high-demand, high-confidence, high-resale!
@@ -491,4 +574,9 @@ def verify_valuation_rules(
         suggested_offer_eur=suggested_offer,
         suggested_message_nl=suggested_msg,
         market_search_query=market_search_query,
+        pokemon_authenticity=poke_auth,
+        pokemon_authenticity_note_nl=poke_auth_note,
+        pokemon_condition_grade=poke_cond,
+        pokemon_condition_note_nl=poke_cond_note,
+        pokemon_cards=poke_cards,
     )
