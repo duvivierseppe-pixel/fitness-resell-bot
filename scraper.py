@@ -218,6 +218,7 @@ def fetch_listings(
     postcode: str | None = None,
     distance_km: int | None = None,
     category_id: int | None = None,
+    free_only: bool = False,
     timeout_seconds: int = 20,
     request_delay_seconds: float = 1.5,
 ) -> list[Listing]:
@@ -226,18 +227,21 @@ def fetch_listings(
         raise ValueError(f"Onbekend platform: {platform!r}")
 
     params: dict[str, str] = {
-        "query": query,
         "limit": str(min(max(limit, 1), 100)),
         "offset": "0",
         "sortBy": "DATE",
         "sortOrder": "DECREASING",
     }
+    if query.strip():
+        params["query"] = query.strip()
     if postcode:
         params["postcode"] = postcode.replace(" ", "").upper()
         if distance_km and distance_km > 0:
             params["distanceMeters"] = str(int(distance_km * 1000))
     if category_id is not None:
         params["l1CategoryId"] = str(category_id)
+    if free_only:
+        params["attributeRanges[]"] = "PriceCents:0:1"
 
     url = f"{PLATFORM_CONFIG[platform]['api_url']}?{urllib.parse.urlencode(params)}"
     request = urllib.request.Request(url, headers=DEFAULT_HEADERS, method="GET")
