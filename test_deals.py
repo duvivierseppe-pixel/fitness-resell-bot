@@ -356,6 +356,28 @@ class TestDealEvaluation(unittest.TestCase):
         self.assertIn("12.4 km van Tremelo", msg)
         self.assertIn("Piet (id: 12345)", msg)
 
+    def test_free_only_rule_and_badge(self) -> None:
+        free_item = make_listing(
+            title="Gratis Concept2 roeitrainer ophalen",
+            price_eur=0.0,
+            price_type="FREE",
+            is_local=True,
+            distance_from_home_km=8.0,
+        )
+        bid_zero = make_listing(
+            title="Bieden vanaf 0 euro",
+            price_eur=None,
+            price_type="MIN_BID",
+            is_local=True,
+        )
+        rule = {"free_only": True, "local_only": True}
+        self.assertIsNotNone(evaluate_listing(free_item, rule, {"allow_free": True}))
+        self.assertIsNone(evaluate_listing(bid_zero, rule, {"allow_free": True}))
+
+        msg = format_deal_html(DealMatch(listing=free_item, reason="Gratis!"), home_name="Tremelo")
+        self.assertIn("🎁", msg)
+        self.assertIn("GRATIS", msg)
+
 
 if __name__ == "__main__":
     unittest.main()
