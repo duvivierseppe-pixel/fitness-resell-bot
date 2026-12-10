@@ -378,6 +378,46 @@ class TestDealEvaluation(unittest.TestCase):
         self.assertIn("🎁", msg)
         self.assertIn("GRATIS", msg)
 
+    def test_market_comp_and_resale_tip_formatting(self) -> None:
+        sage = make_listing(
+            platform="2dehands",
+            city="Leuven",
+            title="Sage Barista Express",
+            price_eur=180.0,
+            is_local=True,
+            distance_from_home_km=12.0,
+            search_name="Koffiemachine — Sage Barista rond Tremelo (30 km)",
+        )
+        parsed = {
+            "product_summary": "Sage Barista Express",
+            "market_search_query": "Sage Barista Express",
+            "is_valid_resell_item": True,
+            "effective_asking_price_eur": 180,
+            "estimated_retail_eur": 650,
+            "estimated_resale_eur": 380,
+            "resale_demand": "high",
+            "confidence": "high",
+            "reasoning_nl": "Populaire espressomachine in nette staat.",
+            "suggested_opening_offer_eur": 150,
+        }
+        val = verify_valuation_rules(sage, parsed, 50.0, 100.0, 300.0)
+        assert val is not None
+        from dataclasses import replace as dc_replace
+
+        val_with_comps = dc_replace(
+            val,
+            market_comps_count=9,
+            market_comps_min_eur=340.0,
+            market_comps_median_eur=400.0,
+        )
+        msg = format_deal_html(
+            DealMatch(listing=sage, reason="test", ai_valuation=val_with_comps),
+            home_name="Tremelo",
+        )
+        self.assertIn("☕", msg)
+        self.assertIn("Marktcheck (9 online)", msg)
+        self.assertIn("Doorverkooptip", msg)
+
 
 if __name__ == "__main__":
     unittest.main()
