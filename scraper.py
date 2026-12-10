@@ -259,6 +259,8 @@ def fetch_listings(
             search_name,
             exc.reason,
         )
+        if exc.code in (403, 429):
+            time.sleep(5.0)
         return []
     except (urllib.error.URLError, TimeoutError) as exc:
         logger.warning(
