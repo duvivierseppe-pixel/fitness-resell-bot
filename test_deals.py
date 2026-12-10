@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from ai_evaluator import verify_valuation_rules
-from deals import estimate_total_weight_kg, evaluate_listing
+from deals import DealMatch, estimate_total_weight_kg, evaluate_listing
+from notifier import format_deal_html
 from scraper import Listing, haversine_km
+from storage import ListingStore
 
 
 def make_listing(**overrides: object) -> Listing:
@@ -277,6 +281,80 @@ class TestDealEvaluation(unittest.TestCase):
         self.assertIsNone(
             evaluate_listing(far_listing, {"local_only": True, "max_price_eur": 500}, {})
         )
+
+    def test_blocked_sellers_by_name_and_id(self) -> None:
+        opkoper = make_listing(
+            title="Concept2 PM5",
+            price_eur=400.0,
+            seller_name="Fitness Handel BV",
+            seller_id="987654",
+        )
+        self.assertIsNone(
+            evaluate_listing(
+                opkoper,
+                {"max_price_eur": 600},
+                {"blocked_sellers": ["fitness handel"]},
+            )
+        )
+        self.assertIsNone(
+            evaluate_listing(
+                opkoper,
+                {"max_price_eur": 600},
+                {"blocked_sellers": ["987654"]},
+            )
+        )
+        self.assertIsNotNone(
+            evaluate_listing(
+                opkoper,
+                {"max_price_eur": 600},
+                {"blocked_sellers": ["andere verkoper"]},
+            )
+        )
+
+    def test_price_drop_tracking_and_daily_stats(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db = Path(tmpdir) / "test.db"
+            with ListingStore(db) as store:
+                orig = make_listing(item_id="m999", price_eur=1000.0)
+                status, prev = store.check_status("marktplaats", "m999", 1000.0, 15.0)
+                self.assertEqual(status, "new")
+                self.assertIsNone(prev)
+                store.mark_seen(orig, notified=False)
+
+                # Small 10% drop -> still 'seen'
+                status, _ = store.check_status("marktplaats", "m999", 900.0, 15.0)
+                self.assertEqual(status, "seen")
+
+                # Big 35% drop -> triggers 'price_drop' with previous price 1000.0!
+                status, prev = store.check_status("marktplaats", "m999", 650.0, 15.0)
+                self.assertEqual(status, "price_drop")
+                self.assertEqual(prev, 1000.0)
+
+                # Daily stats accumulation
+                s1 = store.record_run_stats("2026-12-10", 100, 5, 2, 1, 3, 1)
+                self.assertEqual(s1["runs"], 1)
+                self.assertEqual(s1["summary_sent"], 0)
+                s2 = store.record_run_stats("2026-12-10", 100, 4, 1, 0, 2, 0)
+                self.assertEqual(s2["runs"], 2)
+                self.assertEqual(s2["new_listings"], 9)
+                self.assertEqual(s2["local_new"], 3)
+                store.mark_summary_sent("2026-12-10")
+                self.assertEqual(store.get_day_stats("2026-12-10")["summary_sent"], 1)
+
+        # Verify Telegram HTML shows price drop badge & percentage cleanly
+        dropped = make_listing(
+            price_eur=600.0,
+            previous_price_eur=1000.0,
+            is_local=True,
+            distance_from_home_km=12.4,
+            seller_name="Piet",
+            seller_id="12345",
+        )
+        msg = format_deal_html(DealMatch(listing=dropped, reason="test"), home_name="Tremelo")
+        self.assertIn("PRIJSDALING", msg)
+        self.assertIn("-40%", msg)
+        self.assertIn("12.4 km van Tremelo", msg)
+        self.assertIn("Piet (id: 12345)", msg)
 
 
 if __name__ == "__main__":
