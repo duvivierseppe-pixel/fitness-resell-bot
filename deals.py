@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 from scraper import Listing
+
+if TYPE_CHECKING:
+    from ai_evaluator import AIValuation
 
 # Patterns for extracting total weight in kg from Dutch/Flemish titles & descriptions
 _MULTI_WEIGHT_RE = re.compile(
@@ -31,6 +34,7 @@ class DealMatch:
     reason: str
     detected_kg: float | None = None
     price_per_kg: float | None = None
+    ai_valuation: AIValuation | None = None
 
 
 def _to_float(raw: str) -> float:
