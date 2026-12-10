@@ -184,13 +184,17 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
             )
         retail_str = _fmt_eur(ai.estimated_retail_eur)
         resale_str = _fmt_eur(ai.estimated_resale_eur)
+        retail_label = ai.retail_price_source or "schatting"
+        retail_prefix = "" if ai.retail_price_source else "~"
         if ai.percent_of_retail is not None:
             lines.append(
-                f"🏷️ <b>Nieuwprijs (schatting):</b> ~{html.escape(retail_str)} "
+                f"🏷️ <b>Nieuwprijs ({html.escape(retail_label)}):</b> {retail_prefix}{html.escape(retail_str)} "
                 f"(<b>{ai.percent_of_retail:g}%</b> van nieuw)"
             )
         else:
-            lines.append(f"🏷️ <b>Nieuwprijs (schatting):</b> ~{html.escape(retail_str)}")
+            lines.append(
+                f"🏷️ <b>Nieuwprijs ({html.escape(retail_label)}):</b> {retail_prefix}{html.escape(retail_str)}"
+            )
 
         profit_str = (
             f" (+~{_fmt_eur(ai.estimated_profit_eur)} winst)"
