@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import json
 import logging
+import math
 import re
 import time
 import urllib.error
@@ -60,6 +61,10 @@ class Listing:
     is_reserved: bool
     condition: str | None
     search_name: str
+    latitude: float | None = None
+    longitude: float | None = None
+    distance_from_home_km: float | None = None
+    is_local: bool = False
     highest_bid_eur: float | None = None
     min_bid_eur: float | None = None
     details_fetched: bool = False
@@ -67,6 +72,20 @@ class Listing:
     @property
     def unique_key(self) -> str:
         return f"{self.platform}:{self.item_id}"
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Compute straight-line distance in kilometers between two WGS84 coordinates."""
+    r = 6371.0
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlambda = math.radians(lon2 - lon1)
+    a = (
+        math.sin(dphi / 2.0) ** 2
+        + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2.0) ** 2
+    )
+    return round(2.0 * r * math.atan2(math.sqrt(a), math.sqrt(1.0 - a)), 1)
 
 
 def _extract_condition(raw: dict[str, Any]) -> str | None:
@@ -132,6 +151,11 @@ def _parse_listing(platform: str, raw: dict[str, Any], search_name: str) -> List
     else:
         distance_km = None
 
+    raw_lat = location.get("latitude")
+    raw_lon = location.get("longitude")
+    latitude = float(raw_lat) if isinstance(raw_lat, (int, float)) else None
+    longitude = float(raw_lon) if isinstance(raw_lon, (int, float)) else None
+
     seller_info = raw.get("sellerInformation") or {}
     seller_name = str(seller_info.get("sellerName") or "Onbekend")
     is_commercial = bool(
@@ -162,6 +186,8 @@ def _parse_listing(platform: str, raw: dict[str, Any], search_name: str) -> List
         is_reserved=bool(raw.get("reserved")),
         condition=_extract_condition(raw),
         search_name=search_name,
+        latitude=latitude,
+        longitude=longitude,
     )
 
 
