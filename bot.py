@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_evaluator import GeminiValuator, TransientAIError
+from auctions import enrich_auction_lot, fetch_auction_lots
 from deals import DealMatch, evaluate_listing
 from notifier import TelegramNotifier
 from scraper import (
@@ -195,34 +196,53 @@ def run_bot(
                 continue
 
             limit = int(search_rule.get("limit", 30))
-            allowed_platforms = search_rule.get("platforms") or list(
-                platforms_cfg.keys()
-            )
+            allowed_platforms = search_rule.get("platforms") or [
+                p for p in platforms_cfg.keys() if p != "auctions"
+            ]
 
             for platform in allowed_platforms:
                 pcfg = platforms_cfg.get(platform) or {}
                 if not pcfg.get("enabled", False):
                     continue
 
-                postcode = (
-                    str(search_rule.get("postcode") or pcfg.get("postcode") or "").strip()
-                    or None
-                )
-                distance_km = search_rule.get("distance_km", pcfg.get("distance_km"))
-                if distance_km is not None:
-                    distance_km = int(distance_km)
+                if platform == "auctions":
+                    countries = tuple(pcfg.get("countries") or ["be", "nl"])
+                    max_hours = float(
+                        search_rule.get(
+                            "max_hours_until_close",
+                            pcfg.get("max_hours_until_close", 48.0),
+                        )
+                    )
+                    fee_mult = float(pcfg.get("fee_multiplier", 1.42))
+                    listings = fetch_auction_lots(
+                        query=query,
+                        search_name=search_name,
+                        allowed_countries=countries,
+                        max_hours_until_close=max_hours,
+                        fee_multiplier=fee_mult,
+                        limit=limit,
+                        request_delay_seconds=request_delay,
+                    )
+                else:
+                    postcode = (
+                        str(search_rule.get("postcode") or pcfg.get("postcode") or "").strip()
+                        or None
+                    )
+                    distance_km = search_rule.get("distance_km", pcfg.get("distance_km"))
+                    if distance_km is not None:
+                        distance_km = int(distance_km)
 
-                listings = fetch_listings(
-                    platform=platform,
-                    query=query,
-                    search_name=search_name,
-                    limit=limit,
-                    postcode=postcode,
-                    distance_km=distance_km,
-                    category_id=category_id,
-                    free_only=free_only,
-                    request_delay_seconds=request_delay,
-                )
+                    listings = fetch_listings(
+                        platform=platform,
+                        query=query,
+                        search_name=search_name,
+                        limit=limit,
+                        postcode=postcode,
+                        distance_km=distance_km,
+                        category_id=category_id,
+                        free_only=free_only,
+                        request_delay_seconds=request_delay,
+                    )
                 total_fetched += len(listings)
 
                 for listing in listings:
@@ -290,7 +310,10 @@ def run_bot(
 
                         total_ai_checked += 1
                         # Fetch full untruncated description + current bids before AI valuation
-                        listing = enrich_listing_details(listing)
+                        if listing.price_type == "AUCTION":
+                            listing = enrich_auction_lot(listing)
+                        else:
+                            listing = enrich_listing_details(listing)
                         if global_filters.get("exclude_reserved", True) and listing.is_reserved:
                             if not dry_run:
                                 store.mark_seen(listing, notified=False, deal_reason="reserved")
@@ -328,10 +351,15 @@ def run_bot(
                                 )
                             continue
 
-                        # Live comparable market-price check on the same platform
+                        # Live comparable market-price check on 2dehands / Marktplaats
                         comp_query = valuation.market_search_query or listing.title
+                        comp_platform = (
+                            listing.platform
+                            if listing.platform in ("marktplaats", "2dehands")
+                            else ("2dehands" if listing.country == "België" else "marktplaats")
+                        )
                         comps = fetch_market_comps(
-                            platform=listing.platform,
+                            platform=comp_platform,
                             model_query=comp_query,
                             exclude_item_id=listing.item_id,
                             min_price_eur=max(25.0, valuation.estimated_resale_eur * 0.25),
