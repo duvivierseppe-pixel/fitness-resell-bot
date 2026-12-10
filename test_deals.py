@@ -6,7 +6,7 @@ import unittest
 
 from ai_evaluator import verify_valuation_rules
 from deals import estimate_total_weight_kg, evaluate_listing
-from scraper import Listing
+from scraper import Listing, haversine_km
 
 
 def make_listing(**overrides: object) -> Listing:
@@ -238,6 +238,45 @@ class TestDealEvaluation(unittest.TestCase):
         self.assertIsNone(val_bid.percent_of_retail)
         self.assertGreaterEqual(val_bid.estimated_profit_eur or 0, 350.0)
         self.assertIn(f"€{val_bid.suggested_offer_eur}", val_bid.suggested_message_nl or "")
+
+    def test_tremelo_local_100_eur_vs_far_350_eur(self) -> None:
+        # Tremelo (50.9912, 4.7031) -> Leuven (50.8798, 4.7005) is ~12.4 km (local!)
+        dist_leuven = haversine_km(50.9912, 4.7031, 50.8798, 4.7005)
+        self.assertLessEqual(dist_leuven, 30.0)
+        # Tremelo -> Utrecht (52.0907, 5.1214) is ~125 km (far!)
+        dist_utrecht = haversine_km(50.9912, 4.7031, 52.0907, 5.1214)
+        self.assertGreater(dist_utrecht, 30.0)
+
+        # €140 profit deal: ACCEPTED locally (min €100), REJECTED far away (min €350)
+        bowflex = make_listing(
+            platform="2dehands",
+            city="Leuven",
+            title="Bowflex SelectTech 552i dumbbells",
+            price_eur=140.0,
+            distance_from_home_km=dist_leuven,
+            is_local=True,
+        )
+        parsed = {
+            "product_summary": "Bowflex SelectTech 552i",
+            "is_real_fitness_equipment": True,
+            "effective_asking_price_eur": 140,
+            "estimated_retail_eur": 420,
+            "estimated_resale_eur": 280,
+            "resale_demand": "high",
+            "confidence": "high",
+            "reasoning_nl": "Populaire set, snel verkocht rond €280.",
+            "suggested_opening_offer_eur": 120,
+        }
+        # Local threshold €100 -> ACCEPTED (+€140 profit, 33.3% of retail)
+        self.assertIsNotNone(verify_valuation_rules(bowflex, parsed, 50.0, 100.0, 300.0))
+        # Nationwide threshold €350 -> REJECTED
+        self.assertIsNone(verify_valuation_rules(bowflex, parsed, 50.0, 350.0, 850.0))
+
+        # local_only rule rejects non-local listings
+        far_listing = make_listing(city="Utrecht", is_local=False)
+        self.assertIsNone(
+            evaluate_listing(far_listing, {"local_only": True, "max_price_eur": 500}, {})
+        )
 
 
 if __name__ == "__main__":
