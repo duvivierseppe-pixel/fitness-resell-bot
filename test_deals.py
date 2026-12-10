@@ -493,6 +493,41 @@ class TestDealEvaluation(unittest.TestCase):
         all_btn_texts = [b["text"] for row in markup["inline_keyboard"] for b in row]
         self.assertIn("🃏 Cardmarket", all_btn_texts)
 
+    def test_auction_lot_formatting_and_coords(self) -> None:
+        from auctions import _parse_coords
+
+        lat, lon = _parse_coords("4.38678,51.13412")
+        self.assertAlmostEqual(lat or 0, 51.13412, places=4)
+        self.assertAlmostEqual(lon or 0, 4.38678, places=4)
+        # Aartselaar is ~27 km from Tremelo (local!)
+        dist = haversine_km(50.9912, 4.7031, lat or 0, lon or 0)
+        self.assertLessEqual(dist, 30.0)
+
+        lot = make_listing(
+            platform="vavato",
+            item_id="A3-46211-20645",
+            title="Life Fitness Cable Cross over Krachtstation",
+            price_eur=710.0,
+            price_type="AUCTION",
+            city="Aartselaar",
+            country="België",
+            highest_bid_eur=500.0,
+            auction_bids_count=1,
+            auction_hours_left=14.0,
+            distance_from_home_km=dist,
+            is_local=True,
+            date_label="Sluit over 14 uur",
+            url="https://www.vavato.com/nl/l/life-fitness-cable-cross-over-krachtstation-A3-46211-20645",
+            search_name="Veiling — Fitness & Kracht (Vavato / Troostwijk)",
+        )
+        msg = format_deal_html(DealMatch(listing=lot, reason="test"), home_name="Tremelo")
+        self.assertIn("🔨", msg)
+        self.assertIn("VEILING", msg)
+        self.assertIn("all-in incl. opgeld", msg)
+        self.assertNotIn("Tik om te kopiëren", msg)
+        markup = build_deal_reply_markup(DealMatch(listing=lot, reason="test"))
+        self.assertEqual(markup["inline_keyboard"][0][0]["text"], "🔨 Naar veilingkavel")
+
 
 if __name__ == "__main__":
     unittest.main()
