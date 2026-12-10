@@ -6,6 +6,7 @@ import html
 import json
 import logging
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -125,6 +126,28 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
         lines.append(
             f"📈 <b>Snelle resell-waarde:</b> ~{html.escape(resale_str)}{html.escape(profit_str)}"
         )
+        if (
+            ai.market_comps_count
+            and ai.market_comps_min_eur is not None
+            and ai.market_comps_median_eur is not None
+        ):
+            lines.append(
+                f"📊 <b>Marktcheck ({ai.market_comps_count} online):</b> "
+                f"laagste {html.escape(_fmt_eur(ai.market_comps_min_eur))} • "
+                f"mediaan {html.escape(_fmt_eur(ai.market_comps_median_eur))}"
+            )
+        # Smart flip asking-price tip (~10% above conservative fast-resale anchor)
+        anchor = (
+            min(ai.estimated_resale_eur, ai.market_comps_median_eur)
+            if ai.market_comps_median_eur is not None
+            else ai.estimated_resale_eur
+        )
+        list_price = max(50, int(round((anchor * 1.12) / 25.0) * 25))
+        fast_sell = max(50, int(round(anchor / 25.0) * 25))
+        lines.append(
+            f"🏷️ <b>Doorverkooptip:</b> zet online voor ~{html.escape(_fmt_eur(list_price))} "
+            f"→ snel weg rond {html.escape(_fmt_eur(fast_sell))}"
+        )
         if ai.reasoning_nl:
             lines.append(f"💡 <i>{html.escape(ai.reasoning_nl)}</i>")
     else:
@@ -147,10 +170,22 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
         lines.append(f"💬 <b>Tik om te kopiëren{html.escape(offer_label)}:</b>")
         lines.append(f"<code>{html.escape(ai.suggested_message_nl)}</code>")
 
-    lines.append("")
-    lines.append(
+    links = [
         f'🔗 <a href="{html.escape(listing.url, quote=True)}">Bekijk advertentie</a>'
-    )
+    ]
+    if listing.image_url:
+        lens_url = (
+            "https://lens.google.com/uploadbyurl?url="
+            + urllib.parse.quote(listing.image_url, safe="")
+        )
+        links.append(f'🔍 <a href="{html.escape(lens_url, quote=True)}">Google Lens</a>')
+    shop_q = (ai.market_search_query if ai and ai.market_search_query else listing.title).strip()
+    if shop_q:
+        shop_url = "https://www.google.com/search?tbm=shop&q=" + urllib.parse.quote_plus(shop_q)
+        links.append(f'🛒 <a href="{html.escape(shop_url, quote=True)}">Nieuwprijs</a>')
+
+    lines.append("")
+    lines.append(" • ".join(links))
 
     message = "\n".join(lines)
     # Telegram photo caption limit is 1024 characters
