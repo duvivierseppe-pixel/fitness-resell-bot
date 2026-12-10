@@ -41,6 +41,10 @@ class AIValuation:
     estimated_profit_eur: float | None
     suggested_offer_eur: int | None
     suggested_message_nl: str | None
+    market_search_query: str = ""
+    market_comps_count: int | None = None
+    market_comps_min_eur: float | None = None
+    market_comps_median_eur: float | None = None
 
 
 def _round_to_25(amount: float) -> int:
@@ -167,6 +171,7 @@ CRUCIALE REGELS (streng volgen):
 Antwoord UITSLUITEND met geldig JSON:
 {{
   "product_summary": "string",
+  "market_search_query": "korte 2-4 woorden zoekterm voor exact dit model op 2dehands/Marktplaats (bijv. 'Sage Barista Express' of 'Concept2 Model D PM5')",
   "is_valid_resell_item": true,
   "effective_asking_price_eur": null,
   "price_note_nl": "",
@@ -405,6 +410,7 @@ def verify_valuation_rules(
         return None
 
     product_summary = str(parsed.get("product_summary") or listing.title).strip()
+    market_search_query = str(parsed.get("market_search_query") or "").strip()[:60]
     reasoning_nl = str(parsed.get("reasoning_nl") or "").strip()
     price_note_nl = str(parsed.get("price_note_nl") or "").strip() or None
 
@@ -461,6 +467,7 @@ def verify_valuation_rules(
             estimated_profit_eur=est_profit,
             suggested_offer_eur=suggested_offer if listing.price_type != "FREE" else None,
             suggested_message_nl=suggested_msg,
+            market_search_query=market_search_query,
         )
 
     # Case B: True bidding with no price anywhere — must be high-demand, high-confidence, high-resale!
@@ -483,4 +490,5 @@ def verify_valuation_rules(
         estimated_profit_eur=round(resale - suggested_offer, 0),
         suggested_offer_eur=suggested_offer,
         suggested_message_nl=suggested_msg,
+        market_search_query=market_search_query,
     )
