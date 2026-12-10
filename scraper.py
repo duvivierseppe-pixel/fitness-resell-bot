@@ -1,0 +1,239 @@
+"""Scrapers for Marktplaats.nl and 2dehands.be public search endpoints."""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+PLATFORM_CONFIG: dict[str, dict[str, str]] = {
+    "marktplaats": {
+        "name": "Marktplaats",
+        "base_url": "https://www.marktplaats.nl",
+        "api_url": "https://www.marktplaats.nl/lrp/api/search",
+    },
+    "2dehands": {
+        "name": "2dehands",
+        "base_url": "https://www.2dehands.be",
+        "api_url": "https://www.2dehands.be/lrp/api/search",
+    },
+}
+
+DEFAULT_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json",
+    "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8",
+}
+
+
+@dataclass(frozen=True)
+class Listing:
+    """Normalized representation of a Marktplaats or 2dehands listing."""
+
+    platform: str
+    item_id: str
+    title: str
+    description: str
+    price_eur: float | None
+    price_type: str
+    city: str
+    country: str
+    distance_km: float | None
+    date_label: str
+    url: str
+    image_url: str | None
+    seller_name: str
+    is_commercial: bool
+    is_reserved: bool
+    condition: str | None
+    search_name: str
+
+    @property
+    def unique_key(self) -> str:
+        return f"{self.platform}:{self.item_id}"
+
+
+def _extract_condition(raw: dict[str, Any]) -> str | None:
+    for attr in raw.get("attributes") or []:
+        if attr.get("key") == "condition" and attr.get("value"):
+            return str(attr["value"])
+    return None
+
+
+def _extract_image_url(raw: dict[str, Any]) -> str | None:
+    pictures = raw.get("pictures") or []
+    if pictures and isinstance(pictures[0], dict):
+        for key in ("largeUrl", "mediumUrl", "extraExtraLargeUrl", "url"):
+            val = pictures[0].get(key)
+            if val:
+                return str(val)
+
+    image_urls = raw.get("imageUrls") or []
+    if image_urls:
+        url = str(image_urls[0])
+        if url.startswith("//"):
+            return f"https:{url}"
+        return url
+    return None
+
+
+def _parse_listing(platform: str, raw: dict[str, Any], search_name: str) -> Listing | None:
+    item_id = str(raw.get("itemId") or "").strip()
+    title = str(raw.get("title") or "").strip()
+    if not item_id or not title:
+        return None
+
+    base_url = PLATFORM_CONFIG[platform]["base_url"]
+    vip_url = str(raw.get("vipUrl") or "").strip()
+    if vip_url.startswith("http://") or vip_url.startswith("https://"):
+        full_url = vip_url
+    elif vip_url.startswith("/"):
+        full_url = f"{base_url}{vip_url}"
+    else:
+        full_url = f"{base_url}/a/{item_id}"
+
+    price_info = raw.get("priceInfo") or {}
+    price_type = str(price_info.get("priceType") or "UNKNOWN").upper()
+    price_cents = price_info.get("priceCents")
+
+    if price_type == "FREE":
+        price_eur: float | None = 0.0
+    elif isinstance(price_cents, (int, float)) and price_cents >= 0:
+        # Some bidding/NOTK listings report 0 cents when no price is set
+        if price_cents == 0 and price_type in {"BID", "FAST_BID", "SEE_DESCRIPTION", "NOTK", "RESERVED"}:
+            price_eur = None
+        else:
+            price_eur = round(float(price_cents) / 100.0, 2)
+    else:
+        price_eur = None
+
+    location = raw.get("location") or {}
+    city = str(location.get("cityName") or "Onbekend")
+    country = str(location.get("countryName") or "")
+    raw_dist = location.get("distanceMeters")
+    if isinstance(raw_dist, (int, float)) and raw_dist >= 0:
+        distance_km: float | None = round(float(raw_dist) / 1000.0, 1)
+    else:
+        distance_km = None
+
+    seller_info = raw.get("sellerInformation") or {}
+    seller_name = str(seller_info.get("sellerName") or "Onbekend")
+    is_commercial = bool(
+        item_id.lower().startswith("a")
+        or seller_info.get("showWebsiteUrl")
+        or raw.get("priorityProduct") == "ADMARKT"
+    )
+
+    description = str(
+        raw.get("categorySpecificDescription") or raw.get("description") or ""
+    ).strip()
+
+    return Listing(
+        platform=platform,
+        item_id=item_id,
+        title=title,
+        description=description,
+        price_eur=price_eur,
+        price_type=price_type,
+        city=city,
+        country=country,
+        distance_km=distance_km,
+        date_label=str(raw.get("date") or ""),
+        url=full_url,
+        image_url=_extract_image_url(raw),
+        seller_name=seller_name,
+        is_commercial=is_commercial,
+        is_reserved=bool(raw.get("reserved")),
+        condition=_extract_condition(raw),
+        search_name=search_name,
+    )
+
+
+def fetch_listings(
+    platform: str,
+    query: str,
+    search_name: str,
+    limit: int = 30,
+    postcode: str | None = None,
+    distance_km: int | None = None,
+    category_id: int | None = None,
+    timeout_seconds: int = 20,
+    request_delay_seconds: float = 1.5,
+) -> list[Listing]:
+    """Fetch recent listings from Marktplaats or 2dehands for a single query."""
+    if platform not in PLATFORM_CONFIG:
+        raise ValueError(f"Onbekend platform: {platform!r}")
+
+    params: dict[str, str] = {
+        "query": query,
+        "limit": str(min(max(limit, 1), 100)),
+        "offset": "0",
+        "sortBy": "DATE",
+        "sortOrder": "DECREASING",
+    }
+    if postcode:
+        params["postcode"] = postcode.replace(" ", "").upper()
+        if distance_km and distance_km > 0:
+            params["distanceMeters"] = str(int(distance_km * 1000))
+    if category_id is not None:
+        params["l1CategoryId"] = str(category_id)
+
+    url = f"{PLATFORM_CONFIG[platform]['api_url']}?{urllib.parse.urlencode(params)}"
+    request = urllib.request.Request(url, headers=DEFAULT_HEADERS, method="GET")
+
+    logger.debug("Ophalen van %s (%s): %s", platform, search_name, url)
+
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
+            payload = response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        logger.warning(
+            "HTTP-fout %s bij %s voor zoekopdracht '%s': %s",
+            exc.code,
+            platform,
+            search_name,
+            exc.reason,
+        )
+        return []
+    except (urllib.error.URLError, TimeoutError) as exc:
+        logger.warning(
+            "Netwerkfout bij %s voor zoekopdracht '%s': %s",
+            platform,
+            search_name,
+            exc,
+        )
+        return []
+    finally:
+        if request_delay_seconds > 0:
+            time.sleep(request_delay_seconds)
+
+    try:
+        data = json.loads(payload)
+    except json.JSONDecodeError as exc:
+        logger.warning("Ongeldige JSON van %s voor '%s': %s", platform, search_name, exc)
+        return []
+
+    listings: list[Listing] = []
+    for raw in data.get("listings") or []:
+        parsed = _parse_listing(platform, raw, search_name)
+        if parsed is not None:
+            listings.append(parsed)
+
+    logger.info(
+        "%s | '%s': %d advertenties opgehaald",
+        PLATFORM_CONFIG[platform]["name"],
+        search_name,
+        len(listings),
+    )
+    return listings
