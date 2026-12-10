@@ -183,11 +183,12 @@ def run_bot(
                 search_rule.get("name") or search_rule.get("query") or "Zoekopdracht"
             )
             query = str(search_rule.get("query") or "").strip()
-            if not query:
+            category_id = search_rule.get("category_id")
+            free_only = bool(search_rule.get("free_only", False))
+            if not query and category_id is None:
                 continue
 
             limit = int(search_rule.get("limit", 30))
-            category_id = search_rule.get("category_id")
             allowed_platforms = search_rule.get("platforms") or list(
                 platforms_cfg.keys()
             )
@@ -213,6 +214,7 @@ def run_bot(
                     postcode=postcode,
                     distance_km=distance_km,
                     category_id=category_id,
+                    free_only=free_only,
                     request_delay_seconds=request_delay,
                 )
                 total_fetched += len(listings)
