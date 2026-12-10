@@ -119,6 +119,18 @@ def evaluate_listing(
     if exclude_commercial and listing.is_commercial:
         return None
 
+    # Skip explicitly blocked resellers / opkopers (by seller name or numeric seller_id)
+    blocked_sellers = [
+        str(s).strip().lower()
+        for s in (global_filters.get("blocked_sellers") or [])
+        if str(s).strip()
+    ]
+    if blocked_sellers:
+        s_name = (listing.seller_name or "").strip().lower()
+        s_id = (listing.seller_id or "").strip().lower()
+        if (s_id and s_id in blocked_sellers) or any(b in s_name for b in blocked_sellers):
+            return None
+
     # Local-only search rule (e.g. smaller flips within 30 km of home)
     if search_rule.get("local_only", False) and not listing.is_local:
         return None
