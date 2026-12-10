@@ -106,7 +106,22 @@ def build_deal_reply_markup(match: DealMatch) -> dict[str, Any]:
         )
         row2.append({"text": "🛒 Nieuwprijs", "url": shop_url})
 
-    keyboard = [row1]
+    keyboard: list[list[dict[str, Any]]] = [row1]
+    if (
+        ai is not None
+        and ai.suggested_message_nl
+        and listing.price_type != "AUCTION"
+    ):
+        offer_part = f" (€{ai.suggested_offer_eur})" if ai.suggested_offer_eur else ""
+        # Telegram Bot API native copy_text button (max 256 chars)
+        keyboard.append(
+            [
+                {
+                    "text": f"📋 Kopieer bodbericht{offer_part}",
+                    "copy_text": {"text": _clip(ai.suggested_message_nl, 250)},
+                }
+            ]
+        )
     if row2:
         keyboard.append(row2)
     return {"inline_keyboard": keyboard}
