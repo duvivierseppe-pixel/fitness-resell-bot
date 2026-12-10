@@ -16,7 +16,13 @@ from typing import Any
 from ai_evaluator import GeminiValuator, TransientAIError
 from deals import DealMatch, evaluate_listing
 from notifier import TelegramNotifier
-from scraper import PLATFORM_CONFIG, enrich_listing_details, fetch_listings, haversine_km
+from scraper import (
+    PLATFORM_CONFIG,
+    enrich_listing_details,
+    fetch_listings,
+    fetch_market_comps,
+    haversine_km,
+)
 from storage import ListingStore
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -321,6 +327,51 @@ def run_bot(
                                     listing, notified=False, deal_reason="ai_rejected"
                                 )
                             continue
+
+                        # Live comparable market-price check on the same platform
+                        comp_query = valuation.market_search_query or listing.title
+                        comps = fetch_market_comps(
+                            platform=listing.platform,
+                            model_query=comp_query,
+                            exclude_item_id=listing.item_id,
+                            min_price_eur=max(25.0, valuation.estimated_resale_eur * 0.25),
+                            request_delay_seconds=request_delay,
+                        )
+                        if comps is not None:
+                            required_profit = (
+                                float(local_min_profit)
+                                if listing.is_local and local_min_profit is not None
+                                else valuator.min_estimated_profit_eur
+                            )
+                            comp_median = float(comps["median_eur"])
+                            eff_p = valuation.effective_asking_price_eur
+                            # Guardrail: reject if >= 3 live comps show market median is way below needed profit
+                            if (
+                                int(comps["count"]) >= 3
+                                and eff_p is not None
+                                and (comp_median - eff_p) < (required_profit * 0.7)
+                            ):
+                                logging.info(
+                                    "Marktcheck afgewezen: %s (prijs €%g vs live mediaan €%g op %d advertenties)",
+                                    listing.title,
+                                    eff_p,
+                                    comp_median,
+                                    int(comps["count"]),
+                                )
+                                if not dry_run:
+                                    store.mark_seen(
+                                        listing,
+                                        notified=False,
+                                        deal_reason="market_comp_rejected",
+                                    )
+                                continue
+
+                            valuation = replace(
+                                valuation,
+                                market_comps_count=int(comps["count"]),
+                                market_comps_min_eur=float(comps["min_eur"]),
+                                market_comps_median_eur=comp_median,
+                            )
 
                         pct_txt = (
                             f"{valuation.percent_of_retail:g}% van nieuw (~€{valuation.estimated_retail_eur:g})"
