@@ -492,6 +492,12 @@ class TestDealEvaluation(unittest.TestCase):
         markup = build_deal_reply_markup(match)
         all_btn_texts = [b["text"] for row in markup["inline_keyboard"] for b in row]
         self.assertIn("🃏 Cardmarket", all_btn_texts)
+        self.assertTrue(any("Kopieer bodbericht" in t for t in all_btn_texts))
+        copy_btns = [
+            b for row in markup["inline_keyboard"] for b in row if "copy_text" in b
+        ]
+        self.assertEqual(len(copy_btns), 1)
+        self.assertIn("€", copy_btns[0]["copy_text"]["text"])
 
     def test_auction_lot_formatting_and_coords(self) -> None:
         from auctions import _parse_coords
