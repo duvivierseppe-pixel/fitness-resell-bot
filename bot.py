@@ -9,6 +9,7 @@ import os
 import sys
 import time
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -115,6 +116,7 @@ def _build_valuator(config: dict[str, Any]) -> GeminiValuator | None:
         min_confidence_bidding=str(ai_cfg.get("min_confidence_bidding") or "high"),
         min_resale_demand=str(ai_cfg.get("min_resale_demand") or "high"),
         use_vision=bool(ai_cfg.get("use_vision", True)),
+        max_images=int(ai_cfg.get("max_images", 3)),
         request_delay_seconds=float(ai_cfg.get("request_delay_seconds", 1.0)),
     )
     if not valuator.is_configured:
@@ -145,10 +147,12 @@ def run_bot(
     platforms_cfg = config.get("platforms") or {}
     global_filters = config.get("global_filters") or {}
     searches = config.get("searches") or []
-    request_delay = float(config.get("request_delay_seconds", 1.5))
+    request_delay = float(config.get("request_delay_seconds", 0.5))
     max_alerts_per_run = int(config.get("max_alerts_per_run", 15))
+    min_price_drop_pct = float(config.get("min_price_drop_percent", 15.0))
     ai_cfg = config.get("ai_valuation") or {}
     home_cfg = config.get("home_location") or {}
+    summary_cfg = config.get("daily_summary") or {}
     home_lat = home_cfg.get("latitude")
     home_lon = home_cfg.get("longitude")
     local_radius_km = float(home_cfg.get("local_radius_km", 30.0))
@@ -162,6 +166,8 @@ def run_bot(
 
     total_fetched = 0
     total_new = 0
+    total_local_new = 0
+    total_price_drops = 0
     total_candidates = 0
     total_ai_checked = 0
     total_deals = 0
@@ -214,7 +220,14 @@ def run_bot(
                 for listing in listings:
                     if listing.unique_key in seen_in_run:
                         continue
-                    if store.is_seen(listing.platform, listing.item_id):
+
+                    status, prev_price = store.check_status(
+                        listing.platform,
+                        listing.item_id,
+                        listing.price_eur,
+                        min_drop_pct=min_price_drop_pct,
+                    )
+                    if status == "seen":
                         continue
 
                     # Tag distance from home location (e.g. Tremelo) for local €100 profit rule
@@ -236,8 +249,15 @@ def run_bot(
                             is_local=(dist_home <= local_radius_km),
                         )
 
+                    if status == "price_drop" and prev_price is not None:
+                        listing = replace(listing, previous_price_eur=prev_price)
+                        total_price_drops += 1
+                    else:
+                        total_new += 1
+                        if listing.is_local:
+                            total_local_new += 1
+
                     seen_in_run.add(listing.unique_key)
-                    total_new += 1
 
                     if seed_only:
                         store.mark_seen(listing, notified=False, deal_reason="seed")
@@ -337,15 +357,40 @@ def run_bot(
                         )
 
         logging.info(
-            "Klaar | Opgehaald: %d | Nieuw: %d | Kandidaten: %d | AI-gecheckt: %d | Topdeals: %d | Verstuurd: %d | DB: %d",
+            "Klaar | Opgehaald: %d | Nieuw: %d (lokaal: %d) | Prijsdalingen: %d | Kandidaten: %d | AI-gecheckt: %d | Topdeals: %d | Verstuurd: %d | DB: %d",
             total_fetched,
             total_new,
+            total_local_new,
+            total_price_drops,
             total_candidates,
             total_ai_checked,
             total_deals,
             total_sent,
             store.count_seen(),
         )
+
+        # Record daily stats and send once-per-day heartbeat summary at configured local hour
+        if not dry_run and not seed_only:
+            tz_offset = int(summary_cfg.get("timezone_offset_hours", 1))
+            now_local = datetime.now(timezone(timedelta(hours=tz_offset)))
+            day_key = now_local.strftime("%Y-%m-%d")
+            day_stats = store.record_run_stats(
+                day_key=day_key,
+                fetched=total_fetched,
+                new_listings=total_new,
+                local_new=total_local_new,
+                price_drops=total_price_drops,
+                ai_checked=total_ai_checked,
+                deals_sent=total_sent,
+            )
+            if (
+                summary_cfg.get("enabled", False)
+                and day_stats.get("summary_sent", 0) == 0
+                and now_local.hour >= int(summary_cfg.get("hour_local", 20))
+            ):
+                if notifier.send_daily_summary(day_stats, day_key):
+                    store.mark_summary_sent(day_key)
+                    logging.info("Dagelijkse statusmelding verzonden voor %s.", day_key)
 
     return 0
 
