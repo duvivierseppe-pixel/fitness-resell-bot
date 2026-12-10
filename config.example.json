@@ -45,6 +45,12 @@
       "enabled": true,
       "postcode": "",
       "distance_km": 0
+    },
+    "auctions": {
+      "enabled": true,
+      "countries": ["be", "nl"],
+      "max_hours_until_close": 48,
+      "fee_multiplier": 1.42
     }
   },
   "global_filters": {
@@ -678,6 +684,61 @@
         "transport",
         "afbraak"
       ]
+    },
+    {
+      "name": "Veiling — Fitness & Kracht (Vavato / Troostwijk)",
+      "query": "fitness",
+      "platforms": ["auctions"],
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 30,
+      "max_price_eur": 2500
+    },
+    {
+      "name": "Veiling — Technogym / Matrix / Life Fitness",
+      "query": "technogym",
+      "platforms": ["auctions"],
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 30,
+      "max_price_eur": 2500
+    },
+    {
+      "name": "Veiling — Festool gereedschap (Vavato / Troostwijk)",
+      "query": "festool",
+      "platforms": ["auctions"],
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 30,
+      "max_price_eur": 1500,
+      "must_include_any": ["festool"]
+    },
+    {
+      "name": "Veiling — Makita / Milwaukee gereedschap",
+      "query": "makita",
+      "platforms": ["auctions"],
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 30,
+      "max_price_eur": 1500
+    },
+    {
+      "name": "Veiling — Fietsen & E-bikes (Vavato / Troostwijk)",
+      "query": "fiets",
+      "platforms": ["auctions"],
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 50,
+      "max_price_eur": 2000
+    },
+    {
+      "name": "Veiling — Koffiemachines (Vavato / Troostwijk)",
+      "query": "koffiemachine",
+      "platforms": ["auctions"],
+      "enabled": true,
+      "limit": 15,
+      "min_price_eur": 40,
+      "max_price_eur": 1500
     }
   ]
 }
