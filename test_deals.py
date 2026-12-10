@@ -127,29 +127,68 @@ class TestDealEvaluation(unittest.TestCase):
         parsed = {
             "product_summary": "Rogue Ohio Bar 20kg Cerakote",
             "is_real_fitness_equipment": True,
+            "effective_asking_price_eur": 395,
             "estimated_retail_eur": 480,
             "estimated_resale_eur": 360,
+            "resale_demand": "high",
             "confidence": "high",
             "reasoning_nl": "Te dicht bij nieuwprijs.",
             "suggested_opening_offer_eur": 180,
-            "suggested_message_nl": "Hoi!",
         }
-        self.assertIsNone(verify_valuation_rules(ohio_bar, parsed, 50.0, 350.0, 750.0))
+        self.assertIsNone(verify_valuation_rules(ohio_bar, parsed, 50.0, 350.0, 850.0))
 
         # Good % of retail (40%), but only €180 profit (< €350 min) -> MUST reject
         small_deal = make_listing(title="Bowflex 552i", price_eur=160.0)
         parsed_small = {
             "product_summary": "Bowflex 552i dumbbells",
             "is_real_fitness_equipment": True,
+            "effective_asking_price_eur": 160,
             "estimated_retail_eur": 400,
             "estimated_resale_eur": 340,
+            "resale_demand": "high",
             "confidence": "high",
             "reasoning_nl": "Te kleine winstmarge.",
             "suggested_opening_offer_eur": 100,
-            "suggested_message_nl": "Hoi!",
         }
         self.assertIsNone(
-            verify_valuation_rules(small_deal, parsed_small, 50.0, 350.0, 750.0)
+            verify_valuation_rules(small_deal, parsed_small, 50.0, 350.0, 850.0)
+        )
+
+        # Old commercial treadmill (low demand) -> MUST reject
+        old_treadmill = make_listing(
+            title="Matrix T7XE loopband", price_eur=None, price_type="FAST_BID"
+        )
+        parsed_old = {
+            "product_summary": "Oude Matrix T7XE loopband",
+            "is_real_fitness_equipment": True,
+            "effective_asking_price_eur": None,
+            "estimated_retail_eur": 9500,
+            "estimated_resale_eur": 1100,
+            "resale_demand": "low",
+            "confidence": "medium",
+            "reasoning_nl": "Oud zwaar commercieel apparaat, lastig verkoopbaar.",
+            "suggested_opening_offer_eur": 400,
+        }
+        self.assertIsNone(
+            verify_valuation_rules(old_treadmill, parsed_old, 50.0, 350.0, 850.0)
+        )
+
+        # "€150 per stuk" for 3 benches = €450 total vs €525 resale -> only €75 profit -> MUST reject
+        per_stuk = make_listing(title="Matrix fitnessbanken", price_eur=150.0)
+        parsed_per_stuk = {
+            "product_summary": "3 Matrix fitnessbanken (gebruikt)",
+            "is_real_fitness_equipment": True,
+            "effective_asking_price_eur": 450,
+            "price_note_nl": "€150 per stuk = €450 totaal",
+            "estimated_retail_eur": 3000,
+            "estimated_resale_eur": 525,
+            "resale_demand": "high",
+            "confidence": "high",
+            "reasoning_nl": "Te weinig marge bij €450 totaal.",
+            "suggested_opening_offer_eur": 200,
+        }
+        self.assertIsNone(
+            verify_valuation_rules(per_stuk, parsed_per_stuk, 50.0, 350.0, 850.0)
         )
 
     def test_ai_valuation_accepts_big_flip_and_bidding(self) -> None:
@@ -161,20 +200,22 @@ class TestDealEvaluation(unittest.TestCase):
         parsed_big = {
             "product_summary": "Rogue Monster Lite Homegym + 200kg",
             "is_real_fitness_equipment": True,
+            "effective_asking_price_eur": 900,
             "estimated_retail_eur": 3000,
             "estimated_resale_eur": 1650,
+            "resale_demand": "high",
             "confidence": "high",
             "reasoning_nl": "Sterke set met hoge doorverkoopwaarde.",
             "suggested_opening_offer_eur": 800,
-            "suggested_message_nl": "Hoi! Kan ik dit weekend komen ophalen voor €800?",
         }
-        val = verify_valuation_rules(big_gym, parsed_big, 50.0, 350.0, 750.0)
+        val = verify_valuation_rules(big_gym, parsed_big, 50.0, 350.0, 850.0)
         self.assertIsNotNone(val)
         assert val is not None
         self.assertEqual(val.percent_of_retail, 30.0)
         self.assertEqual(val.estimated_profit_eur, 750.0)
+        self.assertIn(f"€{val.suggested_offer_eur}", val.suggested_message_nl or "")
 
-        # Bidding listing with €1200 resale -> ACCEPT with low opening offer message
+        # Bidding listing with €1400 resale, high confidence & high demand -> ACCEPT
         bid_rack = make_listing(
             title="Rogue RML-390F Flat Foot Rack + bumpers",
             price_eur=None,
@@ -183,19 +224,20 @@ class TestDealEvaluation(unittest.TestCase):
         parsed_bid = {
             "product_summary": "Rogue RML-390F Rack + bumpers",
             "is_real_fitness_equipment": True,
-            "estimated_retail_eur": 2000,
-            "estimated_resale_eur": 1200,
+            "effective_asking_price_eur": None,
+            "estimated_retail_eur": 2350,
+            "estimated_resale_eur": 1400,
+            "resale_demand": "high",
             "confidence": "high",
             "reasoning_nl": "Veelgevraagd Rogue rack, goed door te verkopen.",
-            "suggested_opening_offer_eur": 650,
-            "suggested_message_nl": "Hoi! Ik kan het rack snel ophalen voor €650, akkoord?",
+            "suggested_opening_offer_eur": 900,
         }
-        val_bid = verify_valuation_rules(bid_rack, parsed_bid, 50.0, 350.0, 750.0)
+        val_bid = verify_valuation_rules(bid_rack, parsed_bid, 50.0, 350.0, 850.0)
         self.assertIsNotNone(val_bid)
         assert val_bid is not None
         self.assertIsNone(val_bid.percent_of_retail)
         self.assertGreaterEqual(val_bid.estimated_profit_eur or 0, 350.0)
-        self.assertIsNotNone(val_bid.suggested_message_nl)
+        self.assertIn(f"€{val_bid.suggested_offer_eur}", val_bid.suggested_message_nl or "")
 
 
 if __name__ == "__main__":
