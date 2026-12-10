@@ -1,9 +1,10 @@
-name: Fitness Resell Bot (Elk uur)
+name: Fitness Resell Bot (Elke 20 min)
 
 on:
   schedule:
-    # Draait elk uur op :05 (UTC) — 24/7, ook als je pc uitstaat
-    - cron: "5 * * * *"
+    # Draait elke 20 minuten tussen 06:00 en 22:40 UTC (= 07:00 - 23:40 BE/NL tijd)
+    # Blijft daarmee comfortabel binnen de 2.000 gratis GitHub Actions-minuten/maand
+    - cron: "*/20 6-22 * * *"
   workflow_dispatch:
     inputs:
       seed_only:
