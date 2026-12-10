@@ -11,6 +11,7 @@ import urllib.request
 from typing import Any
 
 from deals import DealMatch
+from pokemon_checker import is_pokemon_listing
 from scraper import PLATFORM_CONFIG
 
 logger = logging.getLogger(__name__)
@@ -85,7 +86,18 @@ def build_deal_reply_markup(match: DealMatch) -> dict[str, Any]:
     shop_q = (
         ai.market_search_query if ai and ai.market_search_query else listing.title
     ).strip()
-    if shop_q:
+    if is_pokemon_listing(listing.search_name, listing.title):
+        cm_q = (
+            f"{ai.pokemon_card_prices[0].card_name} {ai.pokemon_card_prices[0].card_number}".strip()
+            if ai and ai.pokemon_card_prices
+            else shop_q
+        )
+        cm_url = (
+            "https://www.cardmarket.com/en/Pokemon/Products/Search?searchString="
+            + urllib.parse.quote_plus(cm_q[:80])
+        )
+        row2.append({"text": "🃏 Cardmarket", "url": cm_url})
+    elif shop_q:
         shop_url = (
             "https://www.google.com/search?tbm=shop&q="
             + urllib.parse.quote_plus(shop_q[:80])
@@ -189,7 +201,42 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
             f"→ snel weg rond {html.escape(_fmt_eur(fast_sell))}"
         )
         if ai.reasoning_nl:
-            lines.append(f"💡 <i>{html.escape(_clip(ai.reasoning_nl, 180))}</i>")
+            lines.append(f"💡 <i>{html.escape(_clip(ai.reasoning_nl, 140))}</i>")
+
+        # Dedicated Pokémon authenticity, Cardmarket grading & live TCGdex prices
+        if ai.pokemon_authenticity:
+            auth_label = (
+                "✅ Lijkt echt"
+                if ai.pokemon_authenticity == "likely_real"
+                else "⚠️ Controleer echtheid zelf"
+            )
+            auth_note = (
+                f" — {_clip(ai.pokemon_authenticity_note_nl, 80)}"
+                if ai.pokemon_authenticity_note_nl
+                else ""
+            )
+            lines.append(f"🃏 <b>Echtheid:</b> {html.escape(auth_label + auth_note)}")
+
+        if ai.pokemon_condition_grade and ai.pokemon_condition_grade != "UNKNOWN":
+            cond_note = (
+                f" ({_clip(ai.pokemon_condition_note_nl, 70)})"
+                if ai.pokemon_condition_note_nl
+                else ""
+            )
+            lines.append(
+                f"✨ <b>Kaartstaat:</b> {html.escape(ai.pokemon_condition_grade + cond_note)}"
+            )
+
+        if ai.pokemon_card_prices:
+            card_snippets = [
+                f"{_clip(c.card_name, 22)} #{c.card_number}: ~{_fmt_eur(c.cardmarket_trend_eur)}"
+                for c in ai.pokemon_card_prices[:3]
+            ]
+            total_adj = sum(c.adjusted_eur for c in ai.pokemon_card_prices)
+            lines.append(
+                f"💶 <b>Cardmarket (live):</b> {html.escape(' • '.join(card_snippets))} "
+                f"(~{html.escape(_fmt_eur(total_adj))} gecorr.)"
+            )
     else:
         lines.append(f"🔥 <b>Deal:</b> {html.escape(_clip(match.reason, 160))}")
 
