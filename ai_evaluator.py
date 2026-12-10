@@ -68,31 +68,41 @@ def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
             return None
 
 
-def _fetch_image_inline_part(image_url: str | None) -> dict[str, Any] | None:
-    """Download the listing's primary photo as inlineData for Gemini Vision."""
-    if not image_url:
-        return None
-    req = urllib.request.Request(
-        image_url,
-        headers={"User-Agent": DEFAULT_HEADERS["User-Agent"], "Accept": "image/*"},
-        method="GET",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            content_type = resp.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
-            if not content_type.startswith("image/"):
-                return None
-            raw = resp.read(2_000_000)  # cap at 2 MB
-            if not raw:
-                return None
-            return {
-                "inlineData": {
-                    "mimeType": content_type,
-                    "data": base64.b64encode(raw).decode("ascii"),
-                }
-            }
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError):
-        return None
+def _fetch_images_inline_parts(
+    listing: Listing, max_images: int = 3
+) -> list[dict[str, Any]]:
+    """Download up to max_images listing photos as inlineData for Gemini Vision."""
+    urls: list[str] = list(listing.image_urls[:max_images]) if listing.image_urls else []
+    if not urls and listing.image_url:
+        urls = [listing.image_url]
+
+    parts: list[dict[str, Any]] = []
+    for image_url in urls[:max_images]:
+        req = urllib.request.Request(
+            image_url,
+            headers={"User-Agent": DEFAULT_HEADERS["User-Agent"], "Accept": "image/*"},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                content_type = (
+                    resp.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
+                )
+                if not content_type.startswith("image/"):
+                    continue
+                raw = resp.read(1_500_000)  # cap at 1.5 MB per image
+                if raw:
+                    parts.append(
+                        {
+                            "inlineData": {
+                                "mimeType": content_type,
+                                "data": base64.b64encode(raw).decode("ascii"),
+                            }
+                        }
+                    )
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError):
+            continue
+    return parts
 
 
 def _build_prompt(listing: Listing, min_profit_eur: float) -> str:
@@ -118,7 +128,7 @@ def _build_prompt(listing: Listing, min_profit_eur: float) -> str:
     return f"""Je bent een keiharde, realistische fitness-reseller in Nederland en België (Marktplaats & 2dehands).
 Je koopt ALLEEN als je echt snel en betrouwbaar minstens €{int(min_profit_eur)} netto winst kunt maken. Liever 10 twijfelgevallen afwijzen dan 1 slechte deal doorsturen!
 
-Bekijk zowel de tekst ALS de meegestuurde foto (indien aanwezig) zeer kritisch.
+Bekijk zowel de tekst ALS alle meegestuurde foto's (indien aanwezig — let op typeplaatjes, monitor PM2/PM5, slijtage/schade en exacte inhoud) zeer kritisch.
 
 Advertentie:
 - Platform: {listing.platform}
@@ -197,6 +207,7 @@ class GeminiValuator:
         min_confidence_bidding: str = "high",
         min_resale_demand: str = "high",
         use_vision: bool = True,
+        max_images: int = 3,
         timeout_seconds: int = 35,
         request_delay_seconds: float = 1.0,
     ) -> None:
@@ -215,6 +226,7 @@ class GeminiValuator:
         self.min_confidence_bidding = min_confidence_bidding.lower()
         self.min_resale_demand = min_resale_demand.lower()
         self.use_vision = use_vision
+        self.max_images = max(1, min(int(max_images), 5))
         self.timeout_seconds = timeout_seconds
         self.request_delay_seconds = request_delay_seconds
 
@@ -226,7 +238,7 @@ class GeminiValuator:
         self,
         model_name: str,
         prompt: str,
-        image_part: dict[str, Any] | None = None,
+        image_parts: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
         clean_model = model_name.removeprefix("models/")
         url = (
@@ -234,8 +246,8 @@ class GeminiValuator:
             f"{clean_model}:generateContent"
         )
         parts: list[dict[str, Any]] = [{"text": prompt}]
-        if image_part is not None:
-            parts.append(image_part)
+        if image_parts:
+            parts.extend(image_parts)
 
         payload = {
             "contents": [{"parts": parts}],
@@ -292,12 +304,16 @@ class GeminiValuator:
             else self.min_resale_for_bidding_eur
         )
         prompt = _build_prompt(listing, min_profit)
-        image_part = _fetch_image_inline_part(listing.image_url) if self.use_vision else None
+        image_parts = (
+            _fetch_images_inline_parts(listing, max_images=self.max_images)
+            if self.use_vision
+            else []
+        )
 
         parsed: dict[str, Any] | None = None
         for attempt in range(2):
             for model_name in self.model_chain:
-                parsed = self._call_model(model_name, prompt, image_part=image_part)
+                parsed = self._call_model(model_name, prompt, image_parts=image_parts)
                 if parsed is not None:
                     break
             if parsed is not None:
