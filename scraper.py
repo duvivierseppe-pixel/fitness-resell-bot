@@ -27,6 +27,16 @@ PLATFORM_CONFIG: dict[str, dict[str, str]] = {
         "base_url": "https://www.2dehands.be",
         "api_url": "https://www.2dehands.be/lrp/api/search",
     },
+    "vavato": {
+        "name": "Vavato Veiling",
+        "base_url": "https://www.vavato.com",
+        "api_url": "https://www.troostwijkauctions.com/search",
+    },
+    "troostwijk": {
+        "name": "Troostwijk Veiling",
+        "base_url": "https://www.troostwijkauctions.com",
+        "api_url": "https://www.troostwijkauctions.com/search",
+    },
 }
 
 DEFAULT_HEADERS = {
@@ -70,6 +80,8 @@ class Listing:
     previous_price_eur: float | None = None
     highest_bid_eur: float | None = None
     min_bid_eur: float | None = None
+    auction_bids_count: int | None = None
+    auction_hours_left: float | None = None
     details_fetched: bool = False
 
     @property
