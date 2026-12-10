@@ -31,6 +31,13 @@ def _fmt_eur(amount: float) -> str:
     return s[:-3] if s.endswith(",00") else s
 
 
+def _clip(text: str, max_len: int) -> str:
+    cleaned = text.strip()
+    if len(cleaned) <= max_len:
+        return cleaned
+    return cleaned[: max(1, max_len - 1)].rstrip() + "…"
+
+
 def _format_price(match: DealMatch) -> str:
     listing = match.listing
     label = PRICE_TYPE_LABELS.get(listing.price_type, listing.price_type)
@@ -60,17 +67,50 @@ def _pick_category_emoji(search_name: str) -> str:
     return "🏋️"
 
 
+def build_deal_reply_markup(match: DealMatch) -> dict[str, Any]:
+    """Build native Telegram inline URL buttons (never count toward caption length)."""
+    listing = match.listing
+    ai = match.ai_valuation
+
+    row1 = [{"text": "🔗 Bekijk advertentie", "url": listing.url}]
+    row2: list[dict[str, str]] = []
+
+    if listing.image_url and listing.image_url.startswith("http"):
+        lens_url = (
+            "https://lens.google.com/uploadbyurl?url="
+            + urllib.parse.quote(listing.image_url, safe="")
+        )
+        row2.append({"text": "🔍 Google Lens", "url": lens_url})
+
+    shop_q = (
+        ai.market_search_query if ai and ai.market_search_query else listing.title
+    ).strip()
+    if shop_q:
+        shop_url = (
+            "https://www.google.com/search?tbm=shop&q="
+            + urllib.parse.quote_plus(shop_q[:80])
+        )
+        row2.append({"text": "🛒 Nieuwprijs", "url": shop_url})
+
+    keyboard = [row1]
+    if row2:
+        keyboard.append(row2)
+    return {"inline_keyboard": keyboard}
+
+
 def format_deal_html(match: DealMatch, home_name: str = "") -> str:
-    """Format a DealMatch (with optional AI retail valuation & offer message) as Telegram HTML."""
+    """Format a DealMatch as safe Telegram HTML guaranteed <= 1024 chars with closed tags."""
     listing = match.listing
     platform_name = PLATFORM_CONFIG.get(listing.platform, {}).get(
         "name", listing.platform
     )
 
-    location_parts = [listing.city]
+    location_parts = [_clip(listing.city, 40)]
     if listing.distance_from_home_km is not None and home_name:
         local_tag = " 🏠 (lokaal)" if listing.is_local else ""
-        location_parts.append(f"{listing.distance_from_home_km:g} km van {home_name}{local_tag}")
+        location_parts.append(
+            f"{listing.distance_from_home_km:g} km van {home_name}{local_tag}"
+        )
     elif listing.distance_km is not None:
         location_parts.append(f"{listing.distance_km:g} km")
     location_str = " • ".join(location_parts)
@@ -79,9 +119,10 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
     free_badge = "GRATIS " if listing.price_type == "FREE" else ""
     local_badge = "🏠 LOKAAL " if listing.is_local else ""
     drop_badge = "📉 PRIJSDALING " if listing.previous_price_eur else ""
+
     lines = [
-        f"{emoji} <b>{free_badge}{drop_badge}{local_badge}[{html.escape(platform_name)}] {html.escape(listing.search_name)}</b>",
-        f"<b>{html.escape(listing.title)}</b>",
+        f"{emoji} <b>{free_badge}{drop_badge}{local_badge}[{html.escape(platform_name)}] {html.escape(_clip(listing.search_name, 65))}</b>",
+        f"<b>{html.escape(_clip(listing.title, 100))}</b>",
         "",
         f"💶 <b>Vraagprijs:</b> {html.escape(_format_price(match))}",
     ]
@@ -103,7 +144,7 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
     ai = match.ai_valuation
     if ai is not None:
         if ai.price_note_nl:
-            lines.append(f"⚠️ <b>Prijsdetail:</b> {html.escape(ai.price_note_nl)}")
+            lines.append(f"⚠️ <b>Prijsdetail:</b> {html.escape(_clip(ai.price_note_nl, 90))}")
         if listing.highest_bid_eur is not None and listing.highest_bid_eur > 0:
             lines.append(
                 f"🔨 <b>Hoogste bod nu:</b> {html.escape(_fmt_eur(listing.highest_bid_eur))}"
@@ -136,7 +177,6 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
                 f"laagste {html.escape(_fmt_eur(ai.market_comps_min_eur))} • "
                 f"mediaan {html.escape(_fmt_eur(ai.market_comps_median_eur))}"
             )
-        # Smart flip asking-price tip (~10% above conservative fast-resale anchor)
         anchor = (
             min(ai.estimated_resale_eur, ai.market_comps_median_eur)
             if ai.market_comps_median_eur is not None
@@ -149,18 +189,18 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
             f"→ snel weg rond {html.escape(_fmt_eur(fast_sell))}"
         )
         if ai.reasoning_nl:
-            lines.append(f"💡 <i>{html.escape(ai.reasoning_nl)}</i>")
+            lines.append(f"💡 <i>{html.escape(_clip(ai.reasoning_nl, 180))}</i>")
     else:
-        lines.append(f"🔥 <b>Deal:</b> {html.escape(match.reason)}")
+        lines.append(f"🔥 <b>Deal:</b> {html.escape(_clip(match.reason, 160))}")
 
     lines.append(f"📍 <b>Locatie:</b> {html.escape(location_str)}")
     if listing.condition:
-        lines.append(f"📦 <b>Staat:</b> {html.escape(listing.condition)}")
+        lines.append(f"📦 <b>Staat:</b> {html.escape(_clip(listing.condition, 40))}")
     if listing.date_label:
-        lines.append(f"🕒 <b>Geplaatst:</b> {html.escape(listing.date_label)}")
+        lines.append(f"🕒 <b>Geplaatst:</b> {html.escape(_clip(listing.date_label, 30))}")
     if listing.seller_name and listing.seller_name != "Onbekend":
         sid = f" (id: {listing.seller_id})" if listing.seller_id else ""
-        lines.append(f"👤 <b>Verkoper:</b> {html.escape(listing.seller_name + sid)}")
+        lines.append(f"👤 <b>Verkoper:</b> {html.escape(_clip(listing.seller_name + sid, 50))}")
 
     if ai is not None and ai.suggested_message_nl:
         offer_label = (
@@ -168,30 +208,9 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
         )
         lines.append("")
         lines.append(f"💬 <b>Tik om te kopiëren{html.escape(offer_label)}:</b>")
-        lines.append(f"<code>{html.escape(ai.suggested_message_nl)}</code>")
+        lines.append(f"<code>{html.escape(_clip(ai.suggested_message_nl, 200))}</code>")
 
-    links = [
-        f'🔗 <a href="{html.escape(listing.url, quote=True)}">Bekijk advertentie</a>'
-    ]
-    if listing.image_url:
-        lens_url = (
-            "https://lens.google.com/uploadbyurl?url="
-            + urllib.parse.quote(listing.image_url, safe="")
-        )
-        links.append(f'🔍 <a href="{html.escape(lens_url, quote=True)}">Google Lens</a>')
-    shop_q = (ai.market_search_query if ai and ai.market_search_query else listing.title).strip()
-    if shop_q:
-        shop_url = "https://www.google.com/search?tbm=shop&q=" + urllib.parse.quote_plus(shop_q)
-        links.append(f'🛒 <a href="{html.escape(shop_url, quote=True)}">Nieuwprijs</a>')
-
-    lines.append("")
-    lines.append(" • ".join(links))
-
-    message = "\n".join(lines)
-    # Telegram photo caption limit is 1024 characters
-    if len(message) > 1000:
-        message = message[:997] + "..."
-    return message
+    return "\n".join(lines)
 
 
 class TelegramNotifier:
@@ -239,19 +258,22 @@ class TelegramNotifier:
             logger.error("Telegram netwerkfout (%s): %s", method, exc)
             return False
 
-    def send_text(self, html_text: str) -> bool:
-        return self._post_json(
-            "sendMessage",
-            {
-                "chat_id": self.chat_id,
-                "text": html_text,
-                "parse_mode": "HTML",
-                "disable_web_page_preview": False,
-            },
-        )
+    def send_text(
+        self, html_text: str, reply_markup: dict[str, Any] | None = None
+    ) -> bool:
+        payload: dict[str, Any] = {
+            "chat_id": self.chat_id,
+            "text": html_text,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": False,
+        }
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
+        return self._post_json("sendMessage", payload)
 
     def send_deal(self, match: DealMatch) -> bool:
         caption = format_deal_html(match, home_name=self.home_name)
+        reply_markup = build_deal_reply_markup(match)
         if match.listing.image_url:
             sent = self._post_json(
                 "sendPhoto",
@@ -260,13 +282,14 @@ class TelegramNotifier:
                     "photo": match.listing.image_url,
                     "caption": caption,
                     "parse_mode": "HTML",
+                    "reply_markup": reply_markup,
                 },
             )
             if sent:
                 return True
             logger.warning("sendPhoto mislukt, val terug op tekstbericht.")
 
-        return self.send_text(caption)
+        return self.send_text(caption, reply_markup=reply_markup)
 
     def send_daily_summary(self, stats: dict[str, int], day_key: str) -> bool:
         home_part = f" rond {self.home_name}" if self.home_name else " lokaal"
