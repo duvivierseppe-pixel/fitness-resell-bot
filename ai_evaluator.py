@@ -274,9 +274,24 @@ class GeminiValuator:
         raw_text = "".join(str(p.get("text") or "") for p in out_parts)
         return _extract_json_object(raw_text)
 
-    def evaluate(self, listing: Listing) -> AIValuation | None:
+    def evaluate(
+        self,
+        listing: Listing,
+        min_profit_override: float | None = None,
+        min_resale_bidding_override: float | None = None,
+    ) -> AIValuation | None:
         """Estimate value with Gemini Vision and return AIValuation ONLY if all strict rules pass."""
-        prompt = _build_prompt(listing, self.min_estimated_profit_eur)
+        min_profit = (
+            float(min_profit_override)
+            if min_profit_override is not None
+            else self.min_estimated_profit_eur
+        )
+        min_resale_bidding = (
+            float(min_resale_bidding_override)
+            if min_resale_bidding_override is not None
+            else self.min_resale_for_bidding_eur
+        )
+        prompt = _build_prompt(listing, min_profit)
         image_part = _fetch_image_inline_part(listing.image_url) if self.use_vision else None
 
         parsed: dict[str, Any] | None = None
@@ -299,8 +314,8 @@ class GeminiValuator:
             listing=listing,
             parsed=parsed,
             max_percent_of_retail=self.max_percent_of_retail,
-            min_estimated_profit_eur=self.min_estimated_profit_eur,
-            min_resale_for_bidding_eur=self.min_resale_for_bidding_eur,
+            min_estimated_profit_eur=min_profit,
+            min_resale_for_bidding_eur=min_resale_bidding,
             min_confidence=self.min_confidence,
             min_confidence_bidding=self.min_confidence_bidding,
             min_resale_demand=self.min_resale_demand,
