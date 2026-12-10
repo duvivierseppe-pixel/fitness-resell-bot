@@ -183,7 +183,7 @@ def _parse_listing(platform: str, raw: dict[str, Any], search_name: str) -> List
         raw.get("categorySpecificDescription") or raw.get("description") or ""
     ).strip()
 
-    image_urls = _extract_image_urls(raw, max_images=3)
+    image_urls = _extract_image_urls(raw, max_images=5)
 
     return Listing(
         platform=platform,
