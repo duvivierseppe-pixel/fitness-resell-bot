@@ -2,10 +2,10 @@ name: Fitness & Resell Bot (24/7)
 
 on:
   schedule:
-    # Weekend (za/zo) 24/7: elke 20 minuten
-    - cron: "*/20 * * * 6,0"
-    # Doordeweeks (ma-vr) 24/7: elk uur
-    - cron: "5 * * * 1-5"
+    # Lang weekend (vr/za/zo) 24/7: elke 20 minuten
+    - cron: "*/20 * * * 5,6,0"
+    # Doordeweeks (ma-do) 24/7: elk uur
+    - cron: "5 * * * 1-4"
   workflow_dispatch:
     inputs:
       seed_only:
