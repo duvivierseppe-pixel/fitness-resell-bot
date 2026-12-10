@@ -32,7 +32,7 @@
     "max_ai_calls_per_run": 35,
     "request_delay_seconds": 0.8
   },
-  "request_delay_seconds": 0.3,
+  "request_delay_seconds": 1.2,
   "min_price_drop_percent": 15,
   "max_alerts_per_run": 15,
   "platforms": {
@@ -98,7 +98,7 @@
       "query": "rogue",
       "category_id": 784,
       "enabled": true,
-      "limit": 30,
+      "limit": 25,
       "min_price_eur": 100,
       "local_min_price_eur": 40,
       "max_price_eur": 2000,
@@ -172,86 +172,12 @@
       ]
     },
     {
-      "name": "Concept 2 (spelfout-variant)",
-      "query": "concept 2",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 20,
-      "min_price_eur": 150,
-      "max_price_eur": 850,
-      "allow_no_price": true,
-      "exclude_keywords": [
-        "pm2",
-        "model b"
-      ]
-    },
-    {
-      "name": "SkiErg / BikeErg / Wattbike / WaterRower",
-      "query": "skierg",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 15,
-      "min_price_eur": 150,
-      "max_price_eur": 800,
-      "allow_no_price": true
-    },
-    {
-      "name": "Wattbike / WaterRower",
-      "query": "wattbike",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 15,
-      "min_price_eur": 150,
-      "max_price_eur": 1200,
-      "allow_no_price": true
-    },
-    {
-      "name": "WaterRower (hout / Club / A1)",
-      "query": "waterrower",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 20,
-      "min_price_eur": 100,
-      "max_price_eur": 750,
-      "allow_no_price": true
-    },
-    {
       "name": "Eleiko / Competition materiaal",
       "query": "eleiko",
       "category_id": 784,
       "enabled": true,
       "limit": 20,
       "min_price_eur": 100,
-      "max_price_eur": 2500,
-      "allow_no_price": true
-    },
-    {
-      "name": "Hammer Strength krachtapparatuur",
-      "query": "hammer strength",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 20,
-      "min_price_eur": 150,
-      "max_price_eur": 2500,
-      "allow_no_price": true
-    },
-    {
-      "name": "Panatta / Gym80 krachtapparatuur",
-      "query": "panatta",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 20,
-      "min_price_eur": 150,
-      "max_price_eur": 2500,
-      "allow_no_price": true
-    },
-    {
-      "name": "Gym80 krachtapparatuur",
-      "query": "gym80",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 20,
-      "min_price_eur": 150,
       "max_price_eur": 2500,
       "allow_no_price": true
     },
@@ -275,28 +201,8 @@
       ]
     },
     {
-      "name": "Techno gym (spelfout-variant)",
-      "query": "techno gym",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 15,
-      "min_price_eur": 150,
-      "max_price_eur": 2500,
-      "allow_no_price": true
-    },
-    {
-      "name": "Life Fitness / Matrix apparatuur",
-      "query": "life fitness",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 20,
-      "min_price_eur": 150,
-      "max_price_eur": 2500,
-      "allow_no_price": true
-    },
-    {
-      "name": "Matrix kracht & cardio",
-      "query": "matrix fitness",
+      "name": "Hammer Strength / Life Fitness / Matrix",
+      "query": "hammer strength",
       "category_id": 784,
       "enabled": true,
       "limit": 20,
@@ -337,7 +243,7 @@
       "allow_no_price": true
     },
     {
-      "name": "Smith Machine / Cable Crossover / Functional Trainer",
+      "name": "Smith Machine / Cable Crossover",
       "query": "smith machine",
       "category_id": 784,
       "enabled": true,
@@ -348,33 +254,11 @@
       "allow_no_price": true
     },
     {
-      "name": "Cable Crossover / Functional Trainer",
-      "query": "cable crossover",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 20,
-      "min_price_eur": 200,
-      "local_min_price_eur": 80,
-      "max_price_eur": 2000,
-      "allow_no_price": true
-    },
-    {
-      "name": "Power Rack / Squatrack (incl. spelfout)",
+      "name": "Power Rack / Squat Rack",
       "query": "power rack",
       "category_id": 784,
       "enabled": true,
       "limit": 25,
-      "min_price_eur": 150,
-      "local_min_price_eur": 60,
-      "max_price_eur": 1500,
-      "allow_no_price": true
-    },
-    {
-      "name": "Squatrack (spelfout-variant)",
-      "query": "squatrack",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 20,
       "min_price_eur": 150,
       "local_min_price_eur": 60,
       "max_price_eur": 1500,
@@ -398,7 +282,7 @@
       ]
     },
     {
-      "name": "Grote partij halterschijven / bumper plates (>=100 kg, lokaal >=30 kg)",
+      "name": "Grote partij halterschijven (>=100 kg, lokaal >=30 kg)",
       "query": "halterschijven",
       "category_id": 784,
       "enabled": true,
@@ -426,131 +310,6 @@
       "require_weight_for_kg_rule": true
     },
     {
-      "name": "Dumbells spelfout-variant (>=100 kg, lokaal >=30 kg)",
-      "query": "dumbells",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 25,
-      "min_price_eur": 80,
-      "local_min_price_eur": 25,
-      "max_price_eur": 1500,
-      "max_price_per_kg": 1.6,
-      "min_weight_kg": 100,
-      "local_min_weight_kg": 30,
-      "require_weight_for_kg_rule": true
-    },
-    {
-      "name": "Verstelbare dumbbells rond Tremelo (Bowflex / PowerBlock / NuoBell)",
-      "query": "bowflex dumbbells",
-      "category_id": 784,
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 25,
-      "min_price_eur": 30,
-      "max_price_eur": 400,
-      "allow_no_price": true
-    },
-    {
-      "name": "PowerBlock / NuoBell rond Tremelo",
-      "query": "powerblock",
-      "category_id": 784,
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 25,
-      "min_price_eur": 30,
-      "max_price_eur": 500,
-      "allow_no_price": true,
-      "must_include_any": [
-        "dumbbell",
-        "dumbell",
-        "gewichten",
-        "sport",
-        "exp",
-        "pro"
-      ],
-      "exclude_keywords": [
-        "standaard alleen",
-        "alleen rek",
-        "powerstand"
-      ]
-    },
-    {
-      "name": "Wahoo Kickr / Tacx Neo rond Tremelo",
-      "query": "wahoo kickr",
-      "category_id": 784,
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 25,
-      "min_price_eur": 50,
-      "max_price_eur": 500,
-      "allow_no_price": true,
-      "must_include_any": [
-        "kickr",
-        "core",
-        "move",
-        "bike"
-      ],
-      "exclude_keywords": [
-        "snap",
-        "headwind",
-        "climb",
-        "mat",
-        "adapter",
-        "cassette"
-      ]
-    },
-    {
-      "name": "Krachtstation / Homegym rond Tremelo (30 km)",
-      "query": "krachtstation",
-      "category_id": 784,
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 25,
-      "min_price_eur": 40,
-      "max_price_eur": 1000,
-      "allow_no_price": true
-    },
-    {
-      "name": "Homegym rond Tremelo (30 km)",
-      "query": "homegym",
-      "category_id": 784,
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 25,
-      "min_price_eur": 40,
-      "max_price_eur": 1500,
-      "allow_no_price": true
-    },
-    {
-      "name": "Fitnessbank / Halterbank rond Tremelo",
-      "query": "halterbank",
-      "category_id": 784,
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 25,
-      "min_price_eur": 25,
-      "max_price_eur": 300,
-      "allow_no_price": true
-    },
-    {
       "name": "Fitnessmateriaal rond Tremelo (algemeen, 30 km)",
       "query": "fitness",
       "category_id": 784,
@@ -559,9 +318,37 @@
       "distance_km": 30,
       "enabled": true,
       "local_only": true,
-      "limit": 30,
+      "limit": 25,
       "min_price_eur": 40,
-      "max_price_eur": 800,
+      "max_price_eur": 1200,
+      "allow_no_price": true
+    },
+    {
+      "name": "Homegym / Krachtstation rond Tremelo (30 km)",
+      "query": "homegym",
+      "category_id": 784,
+      "platforms": ["2dehands"],
+      "postcode": "3120",
+      "distance_km": 30,
+      "enabled": true,
+      "local_only": true,
+      "limit": 20,
+      "min_price_eur": 40,
+      "max_price_eur": 1500,
+      "allow_no_price": true
+    },
+    {
+      "name": "Verstelbare dumbbells rond Tremelo (Bowflex / PowerBlock)",
+      "query": "bowflex",
+      "category_id": 784,
+      "platforms": ["2dehands"],
+      "postcode": "3120",
+      "distance_km": 30,
+      "enabled": true,
+      "local_only": true,
+      "limit": 20,
+      "min_price_eur": 30,
+      "max_price_eur": 500,
       "allow_no_price": true
     },
     {
@@ -605,20 +392,7 @@
       "allow_no_price": true
     },
     {
-      "name": "Gereedschap — DeWalt sets rond Tremelo (30 km)",
-      "query": "dewalt set",
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 20,
-      "min_price_eur": 50,
-      "max_price_eur": 800,
-      "allow_no_price": true
-    },
-    {
-      "name": "Fietsen — Koersfiets rond Tremelo (30 km)",
+      "name": "Fietsen — Koersfiets / Gravelbike rond Tremelo (30 km)",
       "query": "koersfiets",
       "platforms": ["2dehands"],
       "postcode": "3120",
@@ -627,19 +401,6 @@
       "local_only": true,
       "limit": 20,
       "min_price_eur": 100,
-      "max_price_eur": 2000,
-      "allow_no_price": true
-    },
-    {
-      "name": "Fietsen — Gravelbike rond Tremelo (30 km)",
-      "query": "gravelbike",
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 20,
-      "min_price_eur": 150,
       "max_price_eur": 2000,
       "allow_no_price": true
     },
@@ -654,19 +415,6 @@
       "limit": 20,
       "min_price_eur": 150,
       "max_price_eur": 1800,
-      "allow_no_price": true
-    },
-    {
-      "name": "Fietsen — Garmin Edge rond Tremelo (30 km)",
-      "query": "garmin edge",
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 15,
-      "min_price_eur": 40,
-      "max_price_eur": 450,
       "allow_no_price": true
     },
     {
@@ -696,19 +444,6 @@
       "allow_no_price": true
     },
     {
-      "name": "Koffiemachine — Espressomachine rond Tremelo (30 km)",
-      "query": "espressomachine",
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 15,
-      "min_price_eur": 100,
-      "max_price_eur": 1200,
-      "allow_no_price": true
-    },
-    {
       "name": "Apple — MacBook rond Tremelo (30 km)",
       "query": "macbook",
       "platforms": ["2dehands"],
@@ -719,19 +454,6 @@
       "limit": 20,
       "min_price_eur": 150,
       "max_price_eur": 1500,
-      "allow_no_price": true
-    },
-    {
-      "name": "Apple — iPad Pro rond Tremelo (30 km)",
-      "query": "ipad pro",
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 15,
-      "min_price_eur": 100,
-      "max_price_eur": 1000,
       "allow_no_price": true
     },
     {
@@ -755,14 +477,14 @@
       "distance_km": 30,
       "enabled": true,
       "local_only": true,
-      "limit": 20,
+      "limit": 15,
       "min_price_eur": 100,
       "max_price_eur": 450,
       "allow_no_price": true
     },
     {
-      "name": "Pokémon — Verzameling rond Tremelo (30 km)",
-      "query": "pokemon verzameling",
+      "name": "Pokémon — Kaarten & verzamelingen rond Tremelo (30 km)",
+      "query": "pokemon",
       "platforms": ["2dehands"],
       "postcode": "3120",
       "distance_km": 30,
@@ -774,20 +496,7 @@
       "allow_no_price": true
     },
     {
-      "name": "Pokémon — Kaarten & loten rond Tremelo (30 km)",
-      "query": "pokemon kaarten",
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 20,
-      "min_price_eur": 40,
-      "max_price_eur": 1200,
-      "allow_no_price": true
-    },
-    {
-      "name": "Gaming — Nintendo & games rond Tremelo (30 km)",
+      "name": "Gaming — Nintendo & Game Boy rond Tremelo (30 km)",
       "query": "nintendo",
       "platforms": ["2dehands"],
       "postcode": "3120",
@@ -795,21 +504,8 @@
       "enabled": true,
       "local_only": true,
       "limit": 20,
-      "min_price_eur": 40,
+      "min_price_eur": 35,
       "max_price_eur": 700,
-      "allow_no_price": true
-    },
-    {
-      "name": "Gaming — Game Boy / Retro rond Tremelo (30 km)",
-      "query": "gameboy",
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 15,
-      "min_price_eur": 30,
-      "max_price_eur": 500,
       "allow_no_price": true
     },
     {
@@ -862,24 +558,12 @@
       "limit": 15,
       "min_price_eur": 50,
       "max_price_eur": 700,
-      "allow_no_price": true
+      "allow_no_price": true,
+      "must_include_any": ["herman miller", "aeron", "mirra", "embody", "sayl"]
     },
     {
-      "name": "Huis — Dyson rond Tremelo (30 km)",
+      "name": "Huis — Dyson / KitchenAid rond Tremelo (30 km)",
       "query": "dyson",
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "enabled": true,
-      "local_only": true,
-      "limit": 20,
-      "min_price_eur": 60,
-      "max_price_eur": 450,
-      "allow_no_price": true
-    },
-    {
-      "name": "Huis — KitchenAid rond Tremelo (30 km)",
-      "query": "kitchenaid",
       "platforms": ["2dehands"],
       "postcode": "3120",
       "distance_km": 30,
@@ -896,19 +580,18 @@
       "category_id": 784,
       "free_only": true,
       "enabled": true,
-      "limit": 25,
+      "limit": 20,
       "exclude_keywords": [
         "offerte",
         "transport",
         "levering",
         "oud ijzer",
         "skibotten",
-        "skischoenen",
-        "zwemband"
+        "skischoenen"
       ]
     },
     {
-      "name": "Gratis — Fietsen & Brommers rond Tremelo (30 km)",
+      "name": "Gratis — Fietsen rond Tremelo (30 km)",
       "query": "",
       "category_id": 445,
       "platforms": ["2dehands"],
@@ -917,7 +600,7 @@
       "free_only": true,
       "local_only": true,
       "enabled": true,
-      "limit": 20,
+      "limit": 15,
       "exclude_keywords": [
         "kinderfiets",
         "loopfiets",
@@ -939,7 +622,7 @@
       "free_only": true,
       "local_only": true,
       "enabled": true,
-      "limit": 20,
+      "limit": 15,
       "exclude_keywords": [
         "klinkers",
         "grond",
@@ -966,26 +649,6 @@
       ]
     },
     {
-      "name": "Gratis — Computers & Software rond Tremelo (30 km)",
-      "query": "",
-      "category_id": 322,
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "free_only": true,
-      "local_only": true,
-      "enabled": true,
-      "limit": 15,
-      "exclude_keywords": [
-        "offerte",
-        "oud ijzer",
-        "kabels",
-        "cartridge",
-        "inkt",
-        "muismat"
-      ]
-    },
-    {
       "name": "Gratis — Games & Spelcomputers rond Tremelo (30 km)",
       "query": "",
       "category_id": 356,
@@ -998,25 +661,6 @@
       "limit": 15
     },
     {
-      "name": "Gratis — Audio, TV & Foto rond Tremelo (30 km)",
-      "query": "",
-      "category_id": 31,
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "free_only": true,
-      "local_only": true,
-      "enabled": true,
-      "limit": 15,
-      "exclude_keywords": [
-        "beeldbuis",
-        "oud ijzer",
-        "kabels",
-        "afstandsbediening",
-        "offerte"
-      ]
-    },
-    {
       "name": "Gratis — Huishoud- & Koffie-apparatuur rond Tremelo (30 km)",
       "query": "",
       "category_id": 537,
@@ -1026,44 +670,13 @@
       "free_only": true,
       "local_only": true,
       "enabled": true,
-      "limit": 20,
+      "limit": 15,
       "exclude_keywords": [
         "oud ijzer",
         "ferrailleur",
         "offerte",
         "transport",
         "afbraak"
-      ]
-    },
-    {
-      "name": "Gratis — Tuin & Terras rond Tremelo (30 km)",
-      "query": "",
-      "category_id": 1847,
-      "platforms": ["2dehands"],
-      "postcode": "3120",
-      "distance_km": 30,
-      "free_only": true,
-      "local_only": true,
-      "enabled": true,
-      "limit": 20,
-      "exclude_keywords": [
-        "klinkers",
-        "grond",
-        "zavel",
-        "aarde",
-        "palletten",
-        "pallet",
-        "brandhout",
-        "snoeihout",
-        "haag",
-        "struik",
-        "boom",
-        "stenen",
-        "puin",
-        "bloempotten",
-        "offerte",
-        "oud ijzer",
-        "ferrailleur"
       ]
     }
   ]
