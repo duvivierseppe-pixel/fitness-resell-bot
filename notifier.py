@@ -56,12 +56,27 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
     location_str = " • ".join(location_parts)
 
     local_badge = "🏠 LOKAAL " if listing.is_local else ""
+    drop_badge = "📉 PRIJSDALING " if listing.previous_price_eur else ""
     lines = [
-        f"🏋️ <b>{local_badge}[{html.escape(platform_name)}] {html.escape(listing.search_name)}</b>",
+        f"🏋️ <b>{drop_badge}{local_badge}[{html.escape(platform_name)}] {html.escape(listing.search_name)}</b>",
         f"<b>{html.escape(listing.title)}</b>",
         "",
         f"💶 <b>Vraagprijs:</b> {html.escape(_format_price(match))}",
     ]
+
+    if (
+        listing.previous_price_eur is not None
+        and listing.price_eur is not None
+        and listing.previous_price_eur > listing.price_eur
+    ):
+        drop_pct = round(
+            ((listing.previous_price_eur - listing.price_eur) / listing.previous_price_eur)
+            * 100.0
+        )
+        lines.append(
+            f"📉 <b>Prijs gezakt:</b> was {html.escape(_fmt_eur(listing.previous_price_eur))} "
+            f"→ nu {html.escape(_fmt_eur(listing.price_eur))} (<b>-{drop_pct}%</b>)"
+        )
 
     ai = match.ai_valuation
     if ai is not None:
@@ -99,6 +114,9 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
         lines.append(f"📦 <b>Staat:</b> {html.escape(listing.condition)}")
     if listing.date_label:
         lines.append(f"🕒 <b>Geplaatst:</b> {html.escape(listing.date_label)}")
+    if listing.seller_name and listing.seller_name != "Onbekend":
+        sid = f" (id: {listing.seller_id})" if listing.seller_id else ""
+        lines.append(f"👤 <b>Verkoper:</b> {html.escape(listing.seller_name + sid)}")
 
     if ai is not None and ai.suggested_message_nl:
         offer_label = (
@@ -193,3 +211,17 @@ class TelegramNotifier:
             logger.warning("sendPhoto mislukt, val terug op tekstbericht.")
 
         return self.send_text(caption)
+
+    def send_daily_summary(self, stats: dict[str, int], day_key: str) -> bool:
+        home_part = f" rond {self.home_name}" if self.home_name else " lokaal"
+        text = "\n".join(
+            [
+                f"📊 <b>Dagelijkse status — Fitness Resell Bot ({html.escape(day_key)})</b>",
+                f"✅ Bot draait actief ({stats.get('runs', 0)} controles vandaag)",
+                f"• Nieuwe advertenties: <b>{stats.get('new_listings', 0)}</b> (waarvan <b>{stats.get('local_new', 0)}</b>{html.escape(home_part)} 🏠)",
+                f"• Prijsdalingen (≥15%): <b>{stats.get('price_drops', 0)}</b>",
+                f"• Door AI beoordeeld: <b>{stats.get('ai_checked', 0)}</b>",
+                f"• Topdeals doorgestuurd: <b>{stats.get('deals_sent', 0)}</b>",
+            ]
+        )
+        return self.send_text(text)
