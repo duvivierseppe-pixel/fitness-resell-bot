@@ -40,6 +40,25 @@ def _format_price(match: DealMatch) -> str:
     return f"{_fmt_eur(listing.price_eur)} ({label})"
 
 
+def _pick_category_emoji(search_name: str) -> str:
+    s = search_name.lower()
+    if any(k in s for k in ("festool", "makita", "milwaukee", "dewalt", "gereedschap")):
+        return "🔧"
+    if any(k in s for k in ("fiets", "gravel", "garmin", "koers")):
+        return "🚲"
+    if any(k in s for k in ("koffie", "sage", "jura", "espresso")):
+        return "☕"
+    if any(k in s for k in ("macbook", "ipad", "sonos", "apple")):
+        return "💻"
+    if any(k in s for k in ("pokemon", "pokémon", "nintendo", "gameboy", "playstation", "ps5")):
+        return "🎮"
+    if any(k in s for k in ("stihl", "kamado", "robotmaaier", "tuin", "bbq")):
+        return "🌿"
+    if any(k in s for k in ("herman miller", "dyson", "kitchenaid", "design")):
+        return "🪑"
+    return "🏋️"
+
+
 def format_deal_html(match: DealMatch, home_name: str = "") -> str:
     """Format a DealMatch (with optional AI retail valuation & offer message) as Telegram HTML."""
     listing = match.listing
@@ -55,10 +74,11 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
         location_parts.append(f"{listing.distance_km:g} km")
     location_str = " • ".join(location_parts)
 
+    emoji = _pick_category_emoji(listing.search_name)
     local_badge = "🏠 LOKAAL " if listing.is_local else ""
     drop_badge = "📉 PRIJSDALING " if listing.previous_price_eur else ""
     lines = [
-        f"🏋️ <b>{drop_badge}{local_badge}[{html.escape(platform_name)}] {html.escape(listing.search_name)}</b>",
+        f"{emoji} <b>{drop_badge}{local_badge}[{html.escape(platform_name)}] {html.escape(listing.search_name)}</b>",
         f"<b>{html.escape(listing.title)}</b>",
         "",
         f"💶 <b>Vraagprijs:</b> {html.escape(_format_price(match))}",
