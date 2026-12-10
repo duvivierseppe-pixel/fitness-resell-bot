@@ -25,6 +25,11 @@ PRICE_TYPE_LABELS: dict[str, str] = {
 }
 
 
+def _fmt_eur(amount: float) -> str:
+    s = f"€{amount:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return s[:-3] if s.endswith(",00") else s
+
+
 def _format_price(match: DealMatch) -> str:
     listing = match.listing
     label = PRICE_TYPE_LABELS.get(listing.price_type, listing.price_type)
@@ -32,14 +37,11 @@ def _format_price(match: DealMatch) -> str:
         return "Gratis"
     if listing.price_eur is None:
         return label
-    price_str = f"€{listing.price_eur:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    if price_str.endswith(",00"):
-        price_str = price_str[:-3]
-    return f"{price_str} ({label})"
+    return f"{_fmt_eur(listing.price_eur)} ({label})"
 
 
 def format_deal_html(match: DealMatch) -> str:
-    """Format a DealMatch as a clean Telegram HTML message."""
+    """Format a DealMatch (with optional AI retail valuation & offer message) as Telegram HTML."""
     listing = match.listing
     platform_name = PLATFORM_CONFIG.get(listing.platform, {}).get(
         "name", listing.platform
@@ -54,18 +56,53 @@ def format_deal_html(match: DealMatch) -> str:
         f"🏋️ <b>[{html.escape(platform_name)}] {html.escape(listing.search_name)}</b>",
         f"<b>{html.escape(listing.title)}</b>",
         "",
-        f"💶 <b>Prijs:</b> {html.escape(_format_price(match))}",
-        f"🔥 <b>Deal:</b> {html.escape(match.reason)}",
-        f"📍 <b>Locatie:</b> {html.escape(location_str)}",
+        f"💶 <b>Vraagprijs:</b> {html.escape(_format_price(match))}",
     ]
 
+    ai = match.ai_valuation
+    if ai is not None:
+        retail_str = _fmt_eur(ai.estimated_retail_eur)
+        resale_str = _fmt_eur(ai.estimated_resale_eur)
+        if ai.percent_of_retail is not None:
+            lines.append(
+                f"🏷️ <b>Nieuwprijs (schatting):</b> ~{html.escape(retail_str)} "
+                f"(<b>{ai.percent_of_retail:g}%</b> van nieuw)"
+            )
+        else:
+            lines.append(f"🏷️ <b>Nieuwprijs (schatting):</b> ~{html.escape(retail_str)}")
+
+        profit_prefix = "Geschatte winst" if listing.price_eur is not None else "Winst bij openingsbod"
+        profit_str = (
+            f" (+~{_fmt_eur(ai.estimated_profit_eur)} winst)"
+            if ai.estimated_profit_eur is not None
+            else ""
+        )
+        lines.append(
+            f"📈 <b>Resell-waarde:</b> ~{html.escape(resale_str)}{html.escape(profit_str)}"
+        )
+        if ai.reasoning_nl:
+            lines.append(f"💡 <i>{html.escape(ai.reasoning_nl)}</i>")
+    else:
+        lines.append(f"🔥 <b>Deal:</b> {html.escape(match.reason)}")
+
+    lines.append(f"📍 <b>Locatie:</b> {html.escape(location_str)}")
     if listing.condition:
         lines.append(f"📦 <b>Staat:</b> {html.escape(listing.condition)}")
     if listing.date_label:
         lines.append(f"🕒 <b>Geplaatst:</b> {html.escape(listing.date_label)}")
 
+    if ai is not None and ai.suggested_message_nl:
+        offer_label = (
+            f" (bod €{ai.suggested_offer_eur})" if ai.suggested_offer_eur else ""
+        )
+        lines.append("")
+        lines.append(f"💬 <b>Tik om te kopiëren{html.escape(offer_label)}:</b>")
+        lines.append(f"<code>{html.escape(ai.suggested_message_nl)}</code>")
+
     lines.append("")
-    lines.append(f'🔗 <a href="{html.escape(listing.url, quote=True)}">Bekijk advertentie</a>')
+    lines.append(
+        f'🔗 <a href="{html.escape(listing.url, quote=True)}">Bekijk advertentie</a>'
+    )
 
     message = "\n".join(lines)
     # Telegram photo caption limit is 1024 characters
