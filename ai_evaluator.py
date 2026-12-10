@@ -1,7 +1,8 @@
-"""Gemini AI retail-price estimation, <50% deal check, and offer message generator."""
+"""Multimodal Gemini AI retail/resale valuation, <50% deal check, and offer generator."""
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import re
@@ -11,11 +12,12 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
-from scraper import Listing
+from scraper import DEFAULT_HEADERS, Listing
 
 logger = logging.getLogger(__name__)
 
 CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
+DEMAND_RANK = {"low": 0, "medium": 1, "high": 2}
 
 
 class TransientAIError(RuntimeError):
@@ -24,12 +26,15 @@ class TransientAIError(RuntimeError):
 
 @dataclass(frozen=True)
 class AIValuation:
-    """Structured valuation result produced by Gemini + verified in Python."""
+    """Structured valuation result produced by Gemini Vision + verified in Python."""
 
     product_summary: str
     is_real_fitness_equipment: bool
+    effective_asking_price_eur: float | None
+    price_note_nl: str | None
     estimated_retail_eur: float
     estimated_resale_eur: float
+    resale_demand: str
     confidence: str
     reasoning_nl: str
     percent_of_retail: float | None
@@ -63,6 +68,33 @@ def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
             return None
 
 
+def _fetch_image_inline_part(image_url: str | None) -> dict[str, Any] | None:
+    """Download the listing's primary photo as inlineData for Gemini Vision."""
+    if not image_url:
+        return None
+    req = urllib.request.Request(
+        image_url,
+        headers={"User-Agent": DEFAULT_HEADERS["User-Agent"], "Accept": "image/*"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            content_type = resp.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
+            if not content_type.startswith("image/"):
+                return None
+            raw = resp.read(2_000_000)  # cap at 2 MB
+            if not raw:
+                return None
+            return {
+                "inlineData": {
+                    "mimeType": content_type,
+                    "data": base64.b64encode(raw).decode("ascii"),
+                }
+            }
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError):
+        return None
+
+
 def _build_prompt(listing: Listing, min_profit_eur: float) -> str:
     price_desc = (
         "Gratis (€0)"
@@ -70,60 +102,102 @@ def _build_prompt(listing: Listing, min_profit_eur: float) -> str:
         else (
             f"€{listing.price_eur:g} (type: {listing.price_type})"
             if listing.price_eur is not None
-            else f"Geen vaste prijs — bieden ({listing.price_type})"
+            else f"Geen vaste prijs in prijsveld ({listing.price_type})"
         )
     )
-    condition = listing.condition or "Onbekend"
-    desc = (listing.description or "")[:900]
+    bid_lines: list[str] = []
+    if listing.highest_bid_eur is not None:
+        bid_lines.append(f"- Hoogste huidige bod op de site: €{listing.highest_bid_eur:g}")
+    if listing.min_bid_eur is not None and listing.min_bid_eur > 0:
+        bid_lines.append(f"- Minimumbod op de site: €{listing.min_bid_eur:g}")
+    bid_block = ("\n" + "\n".join(bid_lines)) if bid_lines else ""
 
-    return f"""Je bent een zeer nuchtere, ervaren inkoper en doorverkoper (reseller) van fitnessapparatuur in Nederland en België (Marktplaats & 2dehands).
-Beoordeel deze advertentie streng en realistisch. Overschat de waarde NOOIT.
+    condition = listing.condition or "Onbekend"
+    desc = (listing.description or "")[:2000]
+
+    return f"""Je bent een keiharde, realistische fitness-reseller in Nederland en België (Marktplaats & 2dehands).
+Je koopt ALLEEN als je echt snel en betrouwbaar minstens €{int(min_profit_eur)} netto winst kunt maken. Liever 10 twijfelgevallen afwijzen dan 1 slechte deal doorsturen!
+
+Bekijk zowel de tekst ALS de meegestuurde foto (indien aanwezig) zeer kritisch.
 
 Advertentie:
 - Platform: {listing.platform}
 - Zoekcategorie: {listing.search_name}
 - Titel: {listing.title}
-- Omschrijving: {desc}
-- Vermelde prijs: {price_desc}
+- Volledige omschrijving:
+{desc}
+- Prijsveld: {price_desc}{bid_block}
 - Staat: {condition}
 - Locatie: {listing.city}
 
-Regels voor je schatting:
-1. Bepaal het exacte merk, model, versie/generatie (bijv. Concept2 Model C PM2 is veel minder waard tweedehands dan Model D/E PM5; oud versleten spul of goedkope huismerken zoals Gorilla Sports / VirtuFit / Christopeit hebben lage doorverkoopwaarde).
-2. `estimated_retail_eur`: realistische nieuwprijs in euro in NL/BE voor dít specifieke apparaat of deze exacte set (bij verouderd model: vergelijkbare nieuwprijs of oorspronkelijke nieuwprijs).
-3. `estimated_resale_eur`: realistische prijs waarvoor een reseller dit binnen 1-3 weken SNELLER kan doorverkopen op Marktplaats/2dehands (dus conservatief, NIET de hoogste vraagprijs!).
-4. `is_real_fitness_equipment`: false als het om accessoires (riem, mat, kabel, losse schijf, golfclub, kleding, losse monitor, alleen een rek zonder gewichten, of onduidelijke losse onderdelen) of een webshop/nieuw-aanbieding gaat.
-5. `confidence`: "high" als merk & model duidelijk zijn, "medium" bij duidelijke set/partij met redelijke schatting, "low" als de advertentie te vaag is om de waarde betrouwbaar in te schatten.
-6. `suggested_opening_offer_eur`: een scherp maar geloofwaardig laag openingsbod in euro waarmee je minstens €{int(min_profit_eur)} winst overhoudt na doorverkoop (bijv. rond 30-40% van nieuwprijs en ruim onder `estimated_resale_eur - {int(min_profit_eur)}`).
-7. `suggested_message_nl`: een kort, natuurlijk, vriendelijk Nederlands bericht (max 2 zinnen) aan de verkoper met dat openingsbod en aanbod om snel op te halen.
+CRUCIALE REGELS (streng volgen):
+1. **Lees de échte prijs uit de volledige omschrijving:**
+   - Staat er bijv. "€150 per stuk" voor 3 banken? Dan is de totale prijs voor de set €450 (OF beoordeel 1 stuk tegen 1 stuk nieuwprijs — VERGELIJK NOOIT een 1-stuk-prijs met een 3-stuks nieuwprijs!).
+   - Staat er bij `SEE_DESCRIPTION` of `FAST_BID` toch een prijs in de tekst (bijv. "vraagprijs €1800" of "vanaf €900")? Vul die prijs in bij `effective_asking_price_eur`. Als er nergens een prijs staat, zet `effective_asking_price_eur` op `null`.
+   - Zet in `price_note_nl` een korte notitie als de prijs afwijkt van het prijsveld (bijv. "€150 per stuk = €450 totaal" of "Prijs uit tekst: €1800"), anders `""`.
+2. **Realistische nieuwprijs & doorverkoopwaarde (NL/BE):**
+   - `estimated_retail_eur`: de realistische huidige nieuwprijs (of vergelijkbare vervangingswaarde) van precies dít model/deze set.
+   - `estimated_resale_eur`: conservatieve prijs waarvoor je dit **binnen 1–2 weken** op Marktplaats/2dehands daadwerkelijk verkoopt (NIET droomprijzen!).
+   - **VALKUIL OUDE SPORTSCHOOL-APPARATUUR:** Oude (8–15 jaar oude) commerciële loopbanden, crosstrainers, hometrainers of losse ab/single-station machines (Matrix T7xe, oude Technogym Excite/Recline, oude Life Fitness) kostten vroeger €4.000–€10.000 nieuw, maar zijn loodzwaar, lastig verkoopbaar aan particulieren en leveren tweedehands vaak maar €200–€500 op. Geef die ALTIJD `resale_demand: "low"`!
+   - Beschadigde/gescheurde bekleding, roest, verouderde schermen (PM2/PM3, oude consoles) of ontbrekende onderdelen verlagen de doorverkoopwaarde drastisch → `resale_demand: "low"`.
+3. **`resale_demand` (hoe snel verkoopbaar op Marktplaats/2dehands):**
+   - `"high"`: Zeer gewild bij thuissporters/gyms en verkoopt snel (bijv. moderne Rogue racks/barbells/bumpers/Echo Bike, Concept2 Model D/E met PM5, nette moderne complete homegyms, moderne ATX/Eleiko/PowerBlock/Nuobell sets, grote nette 50mm bumper-/dumbbellsets, moderne cable crossovers/functional trainers in nette staat).
+   - `"medium"`: Verkoopbaar maar duurt langer of kleinere doelgroep.
+   - `"low"`: Zware oude commerciële cardio (oude loopbanden/hometrainers/crosstrainers), specifieke single-station machines (ab crunch, leg curl), beschadigde/versleten apparaten, onduidelijke/vage advertenties zonder foto of model.
+4. **`is_real_fitness_equipment`:** `false` bij accessoires, kleding, losse onderdelen, golfclubs, losse monitor, alleen een leeg rek, of zakelijke nieuwprijzen.
+5. **`confidence`:** `"high"` alleen als merk, exact model/inhoud én staat duidelijk blijken uit foto + tekst. Bij korte/vage advertenties ("Technogym hometrainer", "cable crossovers" zonder details) ALTIJD `"low"`!
+6. **`suggested_opening_offer_eur`:** Een realistisch laag openingsbod waarmee je na doorverkoop minstens €{int(min_profit_eur)} winst overhoudt (en altijd lager dan eventuele vraagprijs, maar niet belachelijk onder een al bestaand hoogste bod).
 
-Antwoord UITSLUITEND met geldig JSON met exact deze sleutels:
+Antwoord UITSLUITEND met geldig JSON:
 {{
   "product_summary": "string",
   "is_real_fitness_equipment": true,
+  "effective_asking_price_eur": null,
+  "price_note_nl": "",
   "estimated_retail_eur": 0,
   "estimated_resale_eur": 0,
+  "resale_demand": "high|medium|low",
   "confidence": "high|medium|low",
-  "reasoning_nl": "string (max 2 korte zinnen)",
-  "suggested_opening_offer_eur": 0,
-  "suggested_message_nl": "string"
+  "reasoning_nl": "string (max 2 nuchtere zinnen over echte marktwaarde, staat en risico's)",
+  "suggested_opening_offer_eur": 0
 }}"""
 
 
+def _build_offer_message(
+    listing: Listing,
+    product_summary: str,
+    offer_eur: int,
+) -> str:
+    """Generate a clean, natural Dutch offer message guaranteed to match offer_eur."""
+    city_part = (
+        f" in {listing.city}"
+        if listing.city and listing.city.lower() != "onbekend"
+        else ""
+    )
+    clean_summary = product_summary.strip().rstrip(".!?")
+    return (
+        f"Hoi! Ik heb serieuze interesse in de {clean_summary}. "
+        f"Ik kan hem snel bij je{city_part} ophalen voor €{offer_eur}, komen we daar samen uit?"
+    )
+
+
 class GeminiValuator:
-    """Calls Gemini REST API (stdlib only) to estimate retail & resale value."""
+    """Calls Gemini Vision REST API (stdlib only) to estimate retail & resale value."""
 
     def __init__(
         self,
         api_key: str,
-        model: str = "gemini-3.5-flash-lite",
-        fallback_model: str = "gemini-3-flash-preview",
+        model: str = "gemini-3-flash-preview",
+        fallback_model: str = "gemini-3.5-flash-lite",
         fallback_models: list[str] | None = None,
         max_percent_of_retail: float = 50.0,
         min_estimated_profit_eur: float = 350.0,
-        min_resale_for_bidding_eur: float = 750.0,
+        min_resale_for_bidding_eur: float = 850.0,
         min_confidence: str = "medium",
-        timeout_seconds: int = 30,
+        min_confidence_bidding: str = "high",
+        min_resale_demand: str = "high",
+        use_vision: bool = True,
+        timeout_seconds: int = 35,
         request_delay_seconds: float = 1.0,
     ) -> None:
         self.api_key = api_key.strip()
@@ -138,6 +212,9 @@ class GeminiValuator:
         self.min_estimated_profit_eur = float(min_estimated_profit_eur)
         self.min_resale_for_bidding_eur = float(min_resale_for_bidding_eur)
         self.min_confidence = min_confidence.lower()
+        self.min_confidence_bidding = min_confidence_bidding.lower()
+        self.min_resale_demand = min_resale_demand.lower()
+        self.use_vision = use_vision
         self.timeout_seconds = timeout_seconds
         self.request_delay_seconds = request_delay_seconds
 
@@ -145,14 +222,23 @@ class GeminiValuator:
     def is_configured(self) -> bool:
         return bool(self.api_key) and "PLAK_HIER" not in self.api_key
 
-    def _call_model(self, model_name: str, prompt: str) -> dict[str, Any] | None:
+    def _call_model(
+        self,
+        model_name: str,
+        prompt: str,
+        image_part: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
         clean_model = model_name.removeprefix("models/")
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{clean_model}:generateContent"
         )
+        parts: list[dict[str, Any]] = [{"text": prompt}]
+        if image_part is not None:
+            parts.append(image_part)
+
         payload = {
-            "contents": [{"parts": [{"text": prompt}]}],
+            "contents": [{"parts": parts}],
             "generationConfig": {
                 "temperature": 0.1,
                 "responseMimeType": "application/json",
@@ -184,17 +270,19 @@ class GeminiValuator:
         candidates = data.get("candidates") or []
         if not candidates:
             return None
-        parts = (candidates[0].get("content") or {}).get("parts") or []
-        raw_text = "".join(str(p.get("text") or "") for p in parts)
+        out_parts = (candidates[0].get("content") or {}).get("parts") or []
+        raw_text = "".join(str(p.get("text") or "") for p in out_parts)
         return _extract_json_object(raw_text)
 
     def evaluate(self, listing: Listing) -> AIValuation | None:
-        """Estimate value with Gemini and return an AIValuation ONLY if it passes all profit rules."""
+        """Estimate value with Gemini Vision and return AIValuation ONLY if all strict rules pass."""
         prompt = _build_prompt(listing, self.min_estimated_profit_eur)
+        image_part = _fetch_image_inline_part(listing.image_url) if self.use_vision else None
+
         parsed: dict[str, Any] | None = None
         for attempt in range(2):
             for model_name in self.model_chain:
-                parsed = self._call_model(model_name, prompt)
+                parsed = self._call_model(model_name, prompt, image_part=image_part)
                 if parsed is not None:
                     break
             if parsed is not None:
@@ -214,6 +302,8 @@ class GeminiValuator:
             min_estimated_profit_eur=self.min_estimated_profit_eur,
             min_resale_for_bidding_eur=self.min_resale_for_bidding_eur,
             min_confidence=self.min_confidence,
+            min_confidence_bidding=self.min_confidence_bidding,
+            min_resale_demand=self.min_resale_demand,
         )
 
 
@@ -222,17 +312,20 @@ def verify_valuation_rules(
     parsed: dict[str, Any],
     max_percent_of_retail: float = 50.0,
     min_estimated_profit_eur: float = 350.0,
-    min_resale_for_bidding_eur: float = 750.0,
+    min_resale_for_bidding_eur: float = 850.0,
     min_confidence: str = "medium",
+    min_confidence_bidding: str = "high",
+    min_resale_demand: str = "high",
 ) -> AIValuation | None:
-    """Apply deterministic Python math and profit rules on top of the AI JSON output."""
+    """Apply strict deterministic Python math & liquidity rules on top of AI JSON."""
     if not parsed.get("is_real_fitness_equipment", False):
         return None
 
-    confidence = str(parsed.get("confidence") or "low").lower()
-    if CONFIDENCE_RANK.get(confidence, 0) < CONFIDENCE_RANK.get(min_confidence, 1):
+    resale_demand = str(parsed.get("resale_demand") or "low").lower()
+    if DEMAND_RANK.get(resale_demand, 0) < DEMAND_RANK.get(min_resale_demand, 2):
         return None
 
+    confidence = str(parsed.get("confidence") or "low").lower()
     try:
         retail = float(parsed.get("estimated_retail_eur") or 0)
         resale = float(parsed.get("estimated_resale_eur") or 0)
@@ -241,14 +334,41 @@ def verify_valuation_rules(
 
     if retail <= 0 or resale <= 0:
         return None
-
-    # Sanity cap: resale shouldn't exceed retail
     resale = min(resale, retail)
+
+    # Determine real effective asking price (text override > listing field, plus existing highest bid floor)
+    raw_eff = parsed.get("effective_asking_price_eur")
+    ai_eff_price: float | None = None
+    if raw_eff is not None and raw_eff != "":
+        try:
+            val = float(raw_eff)
+            if val >= 0:
+                ai_eff_price = val
+        except (TypeError, ValueError):
+            pass
+
+    if listing.price_type == "FREE":
+        effective_price: float | None = 0.0
+    elif ai_eff_price is not None and ai_eff_price > 0:
+        # Take the higher of listed price vs extracted total price (catches "€150 per stuk = €450" & SEE_DESCRIPTION)
+        effective_price = max(ai_eff_price, listing.price_eur or 0.0)
+    else:
+        effective_price = listing.price_eur
+
+    # Factor in existing highest bid on Marktplaats/2dehands if higher
+    if listing.highest_bid_eur is not None and listing.highest_bid_eur > 0:
+        effective_price = max(effective_price or 0.0, listing.highest_bid_eur)
+
+    # Stricter confidence required when there is NO asking price (bidding)
+    required_conf = min_confidence if effective_price is not None else min_confidence_bidding
+    if CONFIDENCE_RANK.get(confidence, 0) < CONFIDENCE_RANK.get(required_conf, 1):
+        return None
 
     product_summary = str(parsed.get("product_summary") or listing.title).strip()
     reasoning_nl = str(parsed.get("reasoning_nl") or "").strip()
+    price_note_nl = str(parsed.get("price_note_nl") or "").strip() or None
 
-    # Compute smart low opening offer
+    # Compute synchronized smart low opening offer
     raw_offer = parsed.get("suggested_opening_offer_eur")
     try:
         ai_offer = float(raw_offer) if raw_offer else 0.0
@@ -258,21 +378,29 @@ def verify_valuation_rules(
     max_offer_for_profit = max(50.0, resale - min_estimated_profit_eur - 50.0)
     max_offer_retail = max(50.0, retail * 0.40)
     capped_offer = min(max_offer_for_profit, max_offer_retail)
+    if effective_price is not None and effective_price > 0:
+        capped_offer = min(capped_offer, effective_price)
+
     suggested_offer = _round_to_25(
         min(ai_offer, capped_offer) if ai_offer > 0 else capped_offer
     )
+    if effective_price is not None and effective_price > 0:
+        suggested_offer = min(suggested_offer, int(round(effective_price)))
 
-    suggested_msg = str(parsed.get("suggested_message_nl") or "").strip()
-    if not suggested_msg:
-        suggested_msg = (
-            f"Hoi! Ik heb interesse in de {product_summary}. "
-            f"Ik kan hem snel bij je ophalen voor €{suggested_offer}, komen we daar samen uit?"
-        )
+    # If there's already a higher bid than our max profitable offer, skip!
+    if listing.highest_bid_eur is not None and listing.highest_bid_eur > max_offer_for_profit:
+        return None
 
-    # Case A: Listing has a concrete price
-    if listing.price_eur is not None:
-        pct_of_retail = round((listing.price_eur / retail) * 100.0, 1)
-        est_profit = round(resale - listing.price_eur, 0)
+    suggested_msg = (
+        _build_offer_message(listing, product_summary, suggested_offer)
+        if listing.price_type != "FREE"
+        else None
+    )
+
+    # Case A: Concrete effective price (from price field, full description, or existing highest bid)
+    if effective_price is not None:
+        pct_of_retail = round((effective_price / retail) * 100.0, 1)
+        est_profit = round(resale - effective_price, 0)
 
         if pct_of_retail > max_percent_of_retail:
             return None
@@ -282,17 +410,20 @@ def verify_valuation_rules(
         return AIValuation(
             product_summary=product_summary,
             is_real_fitness_equipment=True,
+            effective_asking_price_eur=round(effective_price, 2),
+            price_note_nl=price_note_nl,
             estimated_retail_eur=round(retail, 0),
             estimated_resale_eur=round(resale, 0),
+            resale_demand=resale_demand,
             confidence=confidence,
             reasoning_nl=reasoning_nl,
             percent_of_retail=pct_of_retail,
             estimated_profit_eur=est_profit,
             suggested_offer_eur=suggested_offer if listing.price_type != "FREE" else None,
-            suggested_message_nl=suggested_msg if listing.price_type != "FREE" else None,
+            suggested_message_nl=suggested_msg,
         )
 
-    # Case B: Bidding / no fixed price — only alert if resale value is big enough for €350+ profit
+    # Case B: True bidding with no price anywhere — must be high-demand, high-confidence, high-resale!
     if resale < min_resale_for_bidding_eur:
         return None
     if (resale - suggested_offer) < min_estimated_profit_eur:
@@ -301,8 +432,11 @@ def verify_valuation_rules(
     return AIValuation(
         product_summary=product_summary,
         is_real_fitness_equipment=True,
+        effective_asking_price_eur=None,
+        price_note_nl=price_note_nl,
         estimated_retail_eur=round(retail, 0),
         estimated_resale_eur=round(resale, 0),
+        resale_demand=resale_demand,
         confidence=confidence,
         reasoning_nl=reasoning_nl,
         percent_of_retail=None,
