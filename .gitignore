@@ -1,0 +1,7 @@
+# Lokale geheimen en logs nooit naar GitHub pushen
+config.json
+bot.log
+__pycache__/
+*.pyc
+.venv/
+venv/
