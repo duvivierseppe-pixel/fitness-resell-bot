@@ -119,6 +119,10 @@ def evaluate_listing(
     if exclude_commercial and listing.is_commercial:
         return None
 
+    # Local-only search rule (e.g. smaller flips within 30 km of home)
+    if search_rule.get("local_only", False) and not listing.is_local:
+        return None
+
     # Distance check (only when API returned a distance)
     max_dist = search_rule.get("max_distance_km", global_filters.get("max_distance_km"))
     if max_dist is not None and listing.distance_km is not None:
@@ -179,6 +183,8 @@ def evaluate_listing(
 
     # Minimum price filter (helps skip €1 placeholder ads or tiny accessories)
     min_price = search_rule.get("min_price_eur", global_filters.get("min_price_eur", 5.0))
+    if listing.is_local and search_rule.get("local_min_price_eur") is not None:
+        min_price = search_rule["local_min_price_eur"]
     if min_price is not None and listing.price_eur < float(min_price):
         return None
 
@@ -193,6 +199,8 @@ def evaluate_listing(
     max_price = search_rule.get("max_price_eur")
     max_price_per_kg = search_rule.get("max_price_per_kg")
     min_weight_kg = search_rule.get("min_weight_kg", 0.0)
+    if listing.is_local and search_rule.get("local_min_weight_kg") is not None:
+        min_weight_kg = search_rule["local_min_weight_kg"]
 
     # Rule A: Price-per-kg deal (great for dumbbells, weight plates, kettlebells)
     if max_price_per_kg is not None:
