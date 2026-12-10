@@ -125,10 +125,10 @@ def _build_prompt(listing: Listing, min_profit_eur: float) -> str:
     condition = listing.condition or "Onbekend"
     desc = (listing.description or "")[:2000]
 
-    return f"""Je bent een keiharde, realistische fitness-reseller in Nederland en België (Marktplaats & 2dehands).
+    return f"""Je bent een keiharde, realistische tweedehands reseller in Nederland en België (2dehands & Marktplaats) gespecialiseerd in fitnessmateriaal, professioneel gereedschap, fietsen, koffiemachines, Apple/audio/gaming, Pokémon/Nintendo, tuin/BBQ en design.
 Je koopt ALLEEN als je echt snel en betrouwbaar minstens €{int(min_profit_eur)} netto winst kunt maken. Liever 10 twijfelgevallen afwijzen dan 1 slechte deal doorsturen!
 
-Bekijk zowel de tekst ALS alle meegestuurde foto's (indien aanwezig — let op typeplaatjes, monitor PM2/PM5, slijtage/schade en exacte inhoud) zeer kritisch.
+Bekijk zowel de tekst ALS alle meegestuurde foto's (indien aanwezig — let op typeplaatjes, merk/model, accu's, accessoires, slijtage/schade en authenticiteit) zeer kritisch.
 
 Advertentie:
 - Platform: {listing.platform}
@@ -142,26 +142,32 @@ Advertentie:
 
 CRUCIALE REGELS (streng volgen):
 1. **Lees de échte prijs uit de volledige omschrijving:**
-   - Staat er bijv. "€150 per stuk" voor 3 banken? Dan is de totale prijs voor de set €450 (OF beoordeel 1 stuk tegen 1 stuk nieuwprijs — VERGELIJK NOOIT een 1-stuk-prijs met een 3-stuks nieuwprijs!).
-   - Staat er bij `SEE_DESCRIPTION` of `FAST_BID` toch een prijs in de tekst (bijv. "vraagprijs €1800" of "vanaf €900")? Vul die prijs in bij `effective_asking_price_eur`. Als er nergens een prijs staat, zet `effective_asking_price_eur` op `null`.
-   - Zet in `price_note_nl` een korte notitie als de prijs afwijkt van het prijsveld (bijv. "€150 per stuk = €450 totaal" of "Prijs uit tekst: €1800"), anders `""`.
-2. **Realistische nieuwprijs & doorverkoopwaarde (NL/BE):**
-   - `estimated_retail_eur`: de realistische huidige nieuwprijs (of vergelijkbare vervangingswaarde) van precies dít model/deze set.
-   - `estimated_resale_eur`: conservatieve prijs waarvoor je dit **binnen 1–2 weken** op Marktplaats/2dehands daadwerkelijk verkoopt (NIET droomprijzen!).
-   - **VALKUIL OUDE SPORTSCHOOL-APPARATUUR:** Oude (8–15 jaar oude) commerciële loopbanden, crosstrainers, hometrainers of losse ab/single-station machines (Matrix T7xe, oude Technogym Excite/Recline, oude Life Fitness) kostten vroeger €4.000–€10.000 nieuw, maar zijn loodzwaar, lastig verkoopbaar aan particulieren en leveren tweedehands vaak maar €200–€500 op. Geef die ALTIJD `resale_demand: "low"`!
-   - Beschadigde/gescheurde bekleding, roest, verouderde schermen (PM2/PM3, oude consoles) of ontbrekende onderdelen verlagen de doorverkoopwaarde drastisch → `resale_demand: "low"`.
-3. **`resale_demand` (hoe snel verkoopbaar op Marktplaats/2dehands):**
-   - `"high"`: Zeer gewild bij thuissporters/gyms en verkoopt snel (bijv. moderne Rogue racks/barbells/bumpers/Echo Bike, Concept2 Model D/E met PM5, nette moderne complete homegyms, moderne ATX/Eleiko/PowerBlock/Nuobell sets, grote nette 50mm bumper-/dumbbellsets, moderne cable crossovers/functional trainers in nette staat).
-   - `"medium"`: Verkoopbaar maar duurt langer of kleinere doelgroep.
-   - `"low"`: Zware oude commerciële cardio (oude loopbanden/hometrainers/crosstrainers), specifieke single-station machines (ab crunch, leg curl), beschadigde/versleten apparaten, onduidelijke/vage advertenties zonder foto of model.
-4. **`is_real_fitness_equipment`:** `false` bij accessoires, kleding, losse onderdelen, golfclubs, losse monitor, alleen een leeg rek, of zakelijke nieuwprijzen.
-5. **`confidence`:** `"high"` alleen als merk, exact model/inhoud én staat duidelijk blijken uit foto + tekst. Bij korte/vage advertenties ("Technogym hometrainer", "cable crossovers" zonder details) ALTIJD `"low"`!
-6. **`suggested_opening_offer_eur`:** Een realistisch laag openingsbod waarmee je na doorverkoop minstens €{int(min_profit_eur)} winst overhoudt (en altijd lager dan eventuele vraagprijs, maar niet belachelijk onder een al bestaand hoogste bod).
+   - Staat er bijv. "€150 per stuk" voor 3 stuks? Gebruik de totale prijs voor de set (OF beoordeel 1 stuk tegen 1 stuk nieuwprijs — VERGELIJK NOOIT een 1-stuk-prijs met een set-nieuwprijs!).
+   - Staat er bij `SEE_DESCRIPTION` of `FAST_BID` toch een prijs in de tekst? Vul die in bij `effective_asking_price_eur`. Als er nergens een prijs staat, zet `effective_asking_price_eur` op `null`.
+   - Zet in `price_note_nl` een korte notitie als de prijs afwijkt van het prijsveld, anders `""`.
+2. **Realistische nieuwprijs & snelle doorverkoopwaarde (NL/BE):**
+   - `estimated_retail_eur`: realistische huidige nieuwprijs (of vergelijkbare vervangingswaarde) van precies dít model/deze set.
+   - `estimated_resale_eur`: conservatieve prijs waarvoor je dit **binnen 1–2 weken** op 2dehands/Marktplaats daadwerkelijk verkoopt (NIET de hoogste vraagprijs!).
+   - **VALKUILEN PER CATEGORIE (streng afwijzen of fors afwaarderen):**
+     - *Fitness:* Oude (8–15 jaar oude) commerciële loopbanden/hometrainers/crosstrainers (Matrix/Technogym), gescheurde bekleding, oude PM2/PM3 monitors → `resale_demand: "low"`.
+     - *Gereedschap (Festool/Makita/Milwaukee/DeWalt):* Kijk scherp of het **alleen body (zonder accu & lader)** is of een complete set met accu's/Systainer. Body-only kost nieuw veel minder!
+     - *Fietsen / E-bikes:* Let op bouwjaar, staat, en bij e-bikes of accu + lader + sleutels aanwezig zijn (ontbrekende accu/lader/sleutels = `resale_demand: "low"`).
+     - *Koffie (Sage/Jura/ECM/Rocket):* Oude modellen (bijv. Jura Impressa 10+ jaar oud) of meldingen van lekkage/storing/ontkalk-probleem → `resale_demand: "low"`.
+     - *Apple / Audio / Gaming:* Oude Intel MacBooks (2012–2019), iCloud/MDM-lock, barst in scherm, losse lege doos, of namaak AirPods → afwijzen (`is_valid_resell_item: false` of `resale_demand: "low"`).
+     - *Pokémon & Nintendo:* **PAS OP VOOR NAMAAK!** Gouden/regenboog AliExpress-kaarten, proxy's, nep-boosterboxen of bulk van alleen nieuwe common-kaartjes zonder waarde → `is_valid_resell_item: false`! Echte vintage verzamelingen (1999–2005), dure holo's/graded kaarten, sealed echte boxen, en Nintendo Switch OLED / GameCube / N64 / SNES / Game Boy / 3DS + originele topgames in goede staat → `resale_demand: "high"`.
+     - *Tuin / BBQ / Design:* Gebarsten keramiek bij Kamado, robotmaaier zonder laadstation/pincode, merkloze imitatie-bureaustoel i.p.v. echte Herman Miller, oude Dyson V6/V7/V8 → `resale_demand: "low"`.
+3. **`resale_demand` (hoe snel verkoopbaar op 2dehands/Marktplaats):**
+   - `"high"`: Zeer gewild en verkoopt binnen dagen tot 2 weken (topmerken in nette staat, duidelijke inhoud/foto's).
+   - `"medium"`: Verkoopbaar maar kleinere doelgroep of duurt langer.
+   - `"low"`: Oud, zwaar, beschadigd, onduidelijk/vaag, ontbrekende onderdelen, of lage vraag.
+4. **`is_valid_resell_item`:** `false` bij losse accessoires/kabels/hoezen, lege dozen, kleding, namaak/replica, defecte spullen of zakelijke nieuwprijzen.
+5. **`confidence`:** `"high"` alleen als merk, exact model/inhoud én staat duidelijk blijken uit foto's + tekst. Bij vage advertenties zonder details ALTIJD `"low"`!
+6. **`suggested_opening_offer_eur`:** Een realistisch laag openingsbod waarmee je na doorverkoop minstens €{int(min_profit_eur)} winst overhoudt (altijd lager dan eventuele vraagprijs).
 
 Antwoord UITSLUITEND met geldig JSON:
 {{
   "product_summary": "string",
-  "is_real_fitness_equipment": true,
+  "is_valid_resell_item": true,
   "effective_asking_price_eur": null,
   "price_note_nl": "",
   "estimated_retail_eur": 0,
@@ -349,7 +355,10 @@ def verify_valuation_rules(
     min_resale_demand: str = "high",
 ) -> AIValuation | None:
     """Apply strict deterministic Python math & liquidity rules on top of AI JSON."""
-    if not parsed.get("is_real_fitness_equipment", False):
+    is_valid = parsed.get(
+        "is_valid_resell_item", parsed.get("is_real_fitness_equipment", False)
+    )
+    if not is_valid:
         return None
 
     resale_demand = str(parsed.get("resale_demand") or "low").lower()
