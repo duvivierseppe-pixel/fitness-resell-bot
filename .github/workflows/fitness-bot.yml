@@ -2,10 +2,10 @@ name: Fitness & Resell Bot (Weekend-turbo)
 
 on:
   schedule:
-    # Weekend-turbo: elke 10 minuten op zaterdag & zondag (08:00 - 21:50 BE/NL tijd)
-    - cron: "*/10 7-20 * * 6,0"
-    # Doordeweeks: elke 30 minuten van maandag t/m vrijdag (07:00 - 23:30 BE/NL tijd)
-    - cron: "*/30 6-22 * * 1-5"
+    # Weekend: elke 30 minuten op zaterdag & zondag (08:00 - 21:30 BE/NL tijd)
+    - cron: "*/30 7-20 * * 6,0"
+    # Doordeweeks: elk uur van maandag t/m vrijdag (07:00 - 23:00 BE/NL tijd)
+    - cron: "5 6-22 * * 1-5"
   workflow_dispatch:
     inputs:
       seed_only:
