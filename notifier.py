@@ -22,6 +22,7 @@ PRICE_TYPE_LABELS: dict[str, str] = {
     "BID": "Bieden",
     "FAST_BID": "Bieden",
     "FREE": "Gratis",
+    "AUCTION": "Veiling (all-in schatting)",
     "NOTK": "N.o.t.k.",
     "SEE_DESCRIPTION": "Zie omschrijving",
 }
@@ -73,7 +74,8 @@ def build_deal_reply_markup(match: DealMatch) -> dict[str, Any]:
     listing = match.listing
     ai = match.ai_valuation
 
-    row1 = [{"text": "🔗 Bekijk advertentie", "url": listing.url}]
+    btn_label = "🔨 Naar veilingkavel" if listing.price_type == "AUCTION" else "🔗 Bekijk advertentie"
+    row1 = [{"text": btn_label, "url": listing.url}]
     row2: list[dict[str, str]] = []
 
     if listing.image_url and listing.image_url.startswith("http"):
@@ -127,16 +129,35 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
         location_parts.append(f"{listing.distance_km:g} km")
     location_str = " • ".join(location_parts)
 
-    emoji = "🎁" if listing.price_type == "FREE" else _pick_category_emoji(listing.search_name)
+    if listing.price_type == "FREE":
+        emoji = "🎁"
+    elif listing.price_type == "AUCTION":
+        emoji = "🔨"
+    else:
+        emoji = _pick_category_emoji(listing.search_name)
     free_badge = "GRATIS " if listing.price_type == "FREE" else ""
+    auction_badge = "VEILING " if listing.price_type == "AUCTION" else ""
     local_badge = "🏠 LOKAAL " if listing.is_local else ""
     drop_badge = "📉 PRIJSDALING " if listing.previous_price_eur else ""
 
+    if listing.price_type == "AUCTION" and listing.highest_bid_eur is not None:
+        bids_txt = (
+            f" • {listing.auction_bids_count} bod(en)"
+            if listing.auction_bids_count is not None
+            else ""
+        )
+        price_line = (
+            f"🔨 <b>Huidig bod:</b> {html.escape(_fmt_eur(listing.highest_bid_eur))} "
+            f"(~{html.escape(_fmt_eur(listing.price_eur or 0))} all-in incl. opgeld & BTW{html.escape(bids_txt)})"
+        )
+    else:
+        price_line = f"💶 <b>Vraagprijs:</b> {html.escape(_format_price(match))}"
+
     lines = [
-        f"{emoji} <b>{free_badge}{drop_badge}{local_badge}[{html.escape(platform_name)}] {html.escape(_clip(listing.search_name, 65))}</b>",
+        f"{emoji} <b>{auction_badge}{free_badge}{drop_badge}{local_badge}[{html.escape(platform_name)}] {html.escape(_clip(listing.search_name, 65))}</b>",
         f"<b>{html.escape(_clip(listing.title, 100))}</b>",
         "",
-        f"💶 <b>Vraagprijs:</b> {html.escape(_format_price(match))}",
+        price_line,
     ]
 
     if (
@@ -157,7 +178,7 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
     if ai is not None:
         if ai.price_note_nl:
             lines.append(f"⚠️ <b>Prijsdetail:</b> {html.escape(_clip(ai.price_note_nl, 90))}")
-        if listing.highest_bid_eur is not None and listing.highest_bid_eur > 0:
+        if listing.price_type != "AUCTION" and listing.highest_bid_eur is not None and listing.highest_bid_eur > 0:
             lines.append(
                 f"🔨 <b>Hoogste bod nu:</b> {html.escape(_fmt_eur(listing.highest_bid_eur))}"
             )
@@ -249,7 +270,7 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
         sid = f" (id: {listing.seller_id})" if listing.seller_id else ""
         lines.append(f"👤 <b>Verkoper:</b> {html.escape(_clip(listing.seller_name + sid, 50))}")
 
-    if ai is not None and ai.suggested_message_nl:
+    if ai is not None and ai.suggested_message_nl and listing.price_type != "AUCTION":
         offer_label = (
             f" (bod €{ai.suggested_offer_eur})" if ai.suggested_offer_eur else ""
         )
