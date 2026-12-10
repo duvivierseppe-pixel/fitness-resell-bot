@@ -61,6 +61,12 @@ def format_deal_html(match: DealMatch) -> str:
 
     ai = match.ai_valuation
     if ai is not None:
+        if ai.price_note_nl:
+            lines.append(f"⚠️ <b>Prijsdetail:</b> {html.escape(ai.price_note_nl)}")
+        if listing.highest_bid_eur is not None and listing.highest_bid_eur > 0:
+            lines.append(
+                f"🔨 <b>Hoogste bod nu:</b> {html.escape(_fmt_eur(listing.highest_bid_eur))}"
+            )
         retail_str = _fmt_eur(ai.estimated_retail_eur)
         resale_str = _fmt_eur(ai.estimated_resale_eur)
         if ai.percent_of_retail is not None:
@@ -71,14 +77,13 @@ def format_deal_html(match: DealMatch) -> str:
         else:
             lines.append(f"🏷️ <b>Nieuwprijs (schatting):</b> ~{html.escape(retail_str)}")
 
-        profit_prefix = "Geschatte winst" if listing.price_eur is not None else "Winst bij openingsbod"
         profit_str = (
             f" (+~{_fmt_eur(ai.estimated_profit_eur)} winst)"
             if ai.estimated_profit_eur is not None
             else ""
         )
         lines.append(
-            f"📈 <b>Resell-waarde:</b> ~{html.escape(resale_str)}{html.escape(profit_str)}"
+            f"📈 <b>Snelle resell-waarde:</b> ~{html.escape(resale_str)}{html.escape(profit_str)}"
         )
         if ai.reasoning_nl:
             lines.append(f"💡 <i>{html.escape(ai.reasoning_nl)}</i>")
