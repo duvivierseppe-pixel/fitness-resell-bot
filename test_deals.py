@@ -427,6 +427,72 @@ class TestDealEvaluation(unittest.TestCase):
         self.assertIn("inline_keyboard", markup)
         self.assertGreaterEqual(len(markup["inline_keyboard"]), 1)
 
+    def test_pokemon_fake_rejection_and_cardmarket_card_formatting(self) -> None:
+        from dataclasses import replace as dc_replace
+        from pokemon_checker import CardPriceResult
+
+        poke_listing = make_listing(
+            platform="2dehands",
+            city="Aarschot",
+            title="Pokemon kaarten bundel map vol holo",
+            price_eur=90.0,
+            is_local=True,
+            distance_from_home_km=11.0,
+            search_name="Pokémon — Kaarten & verzamelingen rond Tremelo (30 km)",
+        )
+        # 1. Fake bundle MUST be rejected even if price/resale look attractive
+        fake_parsed = {
+            "product_summary": "Gouden Pokemon kaarten",
+            "is_valid_resell_item": True,
+            "effective_asking_price_eur": 90,
+            "estimated_retail_eur": 400,
+            "estimated_resale_eur": 300,
+            "resale_demand": "high",
+            "confidence": "high",
+            "reasoning_nl": "Verdachte regenboogglans.",
+            "suggested_opening_offer_eur": 70,
+            "pokemon_authenticity": "likely_fake",
+            "pokemon_authenticity_note_nl": "AliExpress gouden nepkaarten zonder textuur.",
+            "pokemon_condition_grade": "NM",
+            "pokemon_cards": [],
+        }
+        self.assertIsNone(verify_valuation_rules(poke_listing, fake_parsed, 50.0, 100.0, 300.0))
+
+        # 2. Real bundle formats cleanly with Cardmarket live prices & Cardmarket button
+        real_parsed = dict(fake_parsed)
+        real_parsed["pokemon_authenticity"] = "likely_real"
+        real_parsed["pokemon_authenticity_note_nl"] = "Juiste textuur op Full Arts en scherpe randen."
+        real_parsed["pokemon_condition_grade"] = "EX"
+        real_parsed["pokemon_condition_note_nl"] = "In sleeves, lichte whitening."
+        real_parsed["pokemon_cards"] = [{"name": "Umbreon VMAX", "number": "TG23"}]
+
+        val = verify_valuation_rules(poke_listing, real_parsed, 50.0, 100.0, 300.0)
+        assert val is not None
+        val = dc_replace(
+            val,
+            pokemon_card_prices=(
+                CardPriceResult(
+                    card_name="Umbreon VMAX",
+                    card_number="TG23",
+                    set_name="Brilliant Stars",
+                    cardmarket_trend_eur=59.81,
+                    cardmarket_low_eur=19.50,
+                    adjusted_eur=47.85,
+                    condition_grade="EX",
+                ),
+            ),
+        )
+        match = DealMatch(listing=poke_listing, reason="test", ai_valuation=val)
+        msg = format_deal_html(match, home_name="Tremelo")
+        self.assertIn("Lijkt echt", msg)
+        self.assertIn("EX", msg)
+        self.assertIn("Cardmarket (live)", msg)
+        self.assertLessEqual(len(msg), 1024)
+        self.assertEqual(msg.count("<code>"), msg.count("</code>"))
+        markup = build_deal_reply_markup(match)
+        all_btn_texts = [b["text"] for row in markup["inline_keyboard"] for b in row]
+        self.assertIn("🃏 Cardmarket", all_btn_texts)
+
 
 if __name__ == "__main__":
     unittest.main()
