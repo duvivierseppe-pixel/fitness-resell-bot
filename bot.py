@@ -8,9 +8,11 @@ import logging
 import os
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from ai_evaluator import GeminiValuator, TransientAIError
 from deals import DealMatch, evaluate_listing
 from notifier import TelegramNotifier
 from scraper import PLATFORM_CONFIG, fetch_listings
@@ -46,30 +48,73 @@ def load_config(config_path: Path) -> dict[str, Any]:
             f"Configbestand niet gevonden: {config_path}. "
             "Kopieer config.example.json naar config.json en vul je instellingen in."
         )
-    with config_path.open("r", encoding="utf-8") as fh:
+    with config_path.open("r", encoding="utf-8-sig") as fh:
         return json.load(fh)
 
 
 def print_deal_console(match: DealMatch) -> None:
     listing = match.listing
     platform_name = PLATFORM_CONFIG[listing.platform]["name"]
-    price_str = "Gratis" if listing.price_type == "FREE" else (
-        f"€{listing.price_eur:g}" if listing.price_eur is not None else listing.price_type
+    price_str = (
+        "Gratis"
+        if listing.price_type == "FREE"
+        else (
+            f"€{listing.price_eur:g}"
+            if listing.price_eur is not None
+            else listing.price_type
+        )
     )
-    dist_str = f" ({listing.distance_km:g} km)" if listing.distance_km is not None else ""
+    dist_str = (
+        f" ({listing.distance_km:g} km)" if listing.distance_km is not None else ""
+    )
     print(f"\n[DEAL] [{platform_name}] {listing.search_name}")
     print(f"  Titel   : {listing.title}")
     print(f"  Prijs   : {price_str} [{listing.price_type}]")
-    print(f"  Reden   : {match.reason}")
+    if match.ai_valuation is not None:
+        ai = match.ai_valuation
+        pct = f" ({ai.percent_of_retail:g}%)" if ai.percent_of_retail is not None else ""
+        print(f"  Nieuw   : ~€{ai.estimated_retail_eur:g}{pct} | Resell: ~€{ai.estimated_resale_eur:g} | Winst: ~€{ai.estimated_profit_eur:g}")
+        print(f"  AI      : {ai.reasoning_nl}")
+        if ai.suggested_message_nl:
+            print(f"  Bod (€{ai.suggested_offer_eur}): {ai.suggested_message_nl}")
+    else:
+        print(f"  Reden   : {match.reason}")
     print(f"  Locatie : {listing.city}{dist_str} | {listing.date_label}")
     print(f"  Link    : {listing.url}")
 
 
 def _build_notifier(config: dict[str, Any]) -> TelegramNotifier:
     tg_cfg = config.get("telegram") or {}
-    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN") or str(tg_cfg.get("bot_token") or "")
+    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN") or str(
+        tg_cfg.get("bot_token") or ""
+    )
     chat_id = os.environ.get("TELEGRAM_CHAT_ID") or str(tg_cfg.get("chat_id") or "")
     return TelegramNotifier(bot_token=bot_token, chat_id=chat_id)
+
+
+def _build_valuator(config: dict[str, Any]) -> GeminiValuator | None:
+    ai_cfg = config.get("ai_valuation") or {}
+    if not ai_cfg.get("enabled", False):
+        return None
+    api_key = os.environ.get("GEMINI_API_KEY") or str(ai_cfg.get("api_key") or "")
+    valuator = GeminiValuator(
+        api_key=api_key,
+        model=str(ai_cfg.get("model") or "gemini-3.5-flash-lite"),
+        fallback_model=str(ai_cfg.get("fallback_model") or "gemini-3-flash-preview"),
+        max_percent_of_retail=float(ai_cfg.get("max_percent_of_retail", 50.0)),
+        min_estimated_profit_eur=float(ai_cfg.get("min_estimated_profit_eur", 350.0)),
+        min_resale_for_bidding_eur=float(
+            ai_cfg.get("min_resale_for_bidding_eur", 750.0)
+        ),
+        min_confidence=str(ai_cfg.get("min_confidence") or "medium"),
+        request_delay_seconds=float(ai_cfg.get("request_delay_seconds", 1.0)),
+    )
+    if not valuator.is_configured:
+        logging.warning(
+            "ai_valuation staat aan maar GEMINI_API_KEY ontbreekt; AI-waardecheck wordt overgeslagen."
+        )
+        return None
+    return valuator
 
 
 def run_bot(
@@ -77,8 +122,10 @@ def run_bot(
     db_path: Path,
     dry_run: bool = False,
     seed_only: bool = False,
+    max_ai_override: int | None = None,
 ) -> int:
     notifier = _build_notifier(config)
+    valuator = None if seed_only else _build_valuator(config)
 
     if not dry_run and not seed_only and not notifier.is_configured:
         logging.error(
@@ -91,26 +138,39 @@ def run_bot(
     global_filters = config.get("global_filters") or {}
     searches = config.get("searches") or []
     request_delay = float(config.get("request_delay_seconds", 1.5))
-    max_alerts_per_run = int(config.get("max_alerts_per_run", 20))
+    max_alerts_per_run = int(config.get("max_alerts_per_run", 15))
+    ai_cfg = config.get("ai_valuation") or {}
+    max_ai_calls = (
+        max_ai_override
+        if max_ai_override is not None
+        else int(ai_cfg.get("max_ai_calls_per_run", 35))
+    )
 
     total_fetched = 0
     total_new = 0
+    total_candidates = 0
+    total_ai_checked = 0
     total_deals = 0
     total_sent = 0
+    seen_in_run: set[str] = set()
 
     with ListingStore(db_path) as store:
         for search_rule in searches:
             if not search_rule.get("enabled", True):
                 continue
 
-            search_name = str(search_rule.get("name") or search_rule.get("query") or "Zoekopdracht")
+            search_name = str(
+                search_rule.get("name") or search_rule.get("query") or "Zoekopdracht"
+            )
             query = str(search_rule.get("query") or "").strip()
             if not query:
                 continue
 
             limit = int(search_rule.get("limit", 30))
             category_id = search_rule.get("category_id")
-            allowed_platforms = search_rule.get("platforms") or list(platforms_cfg.keys())
+            allowed_platforms = search_rule.get("platforms") or list(
+                platforms_cfg.keys()
+            )
 
             for platform in allowed_platforms:
                 pcfg = platforms_cfg.get(platform) or {}
@@ -135,9 +195,12 @@ def run_bot(
                 total_fetched += len(listings)
 
                 for listing in listings:
+                    if listing.unique_key in seen_in_run:
+                        continue
                     if store.is_seen(listing.platform, listing.item_id):
                         continue
 
+                    seen_in_run.add(listing.unique_key)
                     total_new += 1
 
                     if seed_only:
@@ -149,6 +212,49 @@ def run_bot(
                         if not dry_run:
                             store.mark_seen(listing, notified=False)
                         continue
+
+                    total_candidates += 1
+
+                    # Run Gemini AI retail-price & profit valuation when enabled
+                    if valuator is not None:
+                        if total_ai_checked >= max_ai_calls:
+                            logging.info(
+                                "Limiet max_ai_calls_per_run (%d) bereikt; overige kandidaten blijven voor volgende run.",
+                                max_ai_calls,
+                            )
+                            continue
+
+                        total_ai_checked += 1
+                        try:
+                            valuation = valuator.evaluate(listing)
+                        except TransientAIError as exc:
+                            logging.warning(
+                                "Tijdelijke AI-fout (%s) — advertentie blijft staan voor volgende run.",
+                                exc,
+                            )
+                            continue
+                        if valuation is None:
+                            logging.debug(
+                                "AI afgewezen: %s (€%s)",
+                                listing.title,
+                                listing.price_eur,
+                            )
+                            if not dry_run:
+                                store.mark_seen(
+                                    listing, notified=False, deal_reason="ai_rejected"
+                                )
+                            continue
+
+                        pct_txt = (
+                            f"{valuation.percent_of_retail:g}% van nieuw (~€{valuation.estimated_retail_eur:g})"
+                            if valuation.percent_of_retail is not None
+                            else f"Bieden (nieuw ~€{valuation.estimated_retail_eur:g})"
+                        )
+                        match = replace(
+                            match,
+                            reason=f"{pct_txt}, geschatte winst ~€{valuation.estimated_profit_eur:g}",
+                            ai_valuation=valuation,
+                        )
 
                     total_deals += 1
                     print_deal_console(match)
@@ -175,9 +281,11 @@ def run_bot(
                         )
 
         logging.info(
-            "Klaar | Opgehaald: %d | Nieuw: %d | Deals: %d | Verstuurd: %d | Totaal in DB: %d",
+            "Klaar | Opgehaald: %d | Nieuw: %d | Kandidaten: %d | AI-gecheckt: %d | Topdeals: %d | Verstuurd: %d | DB: %d",
             total_fetched,
             total_new,
+            total_candidates,
+            total_ai_checked,
             total_deals,
             total_sent,
             store.count_seen(),
@@ -208,7 +316,13 @@ def main() -> int:
     parser.add_argument(
         "--seed",
         action="store_true",
-        help="Sla alle huidige advertenties op als 'gezien' zonder meldingen te sturen (handig voor de allereerste keer).",
+        help="Sla alle huidige advertenties op als 'gezien' zonder meldingen te sturen.",
+    )
+    parser.add_argument(
+        "--max-ai",
+        type=int,
+        default=None,
+        help="Overschrijf max aantal AI-beoordelingen voor deze run (handig bij testen).",
     )
     parser.add_argument(
         "--test-telegram",
@@ -232,12 +346,14 @@ def main() -> int:
             return 1
         ok = notifier.send_text(
             "✅ <b>Fitness Resell Bot is verbonden!</b>\n"
-            "Je ontvangt hier straks automatisch meldingen bij goede deals op Marktplaats & 2dehands."
+            "Je ontvangt hier straks automatisch meldingen bij topdeals op Marktplaats & 2dehands."
         )
         if ok:
             logging.info("Testbericht succesvol verzonden naar Telegram!")
             return 0
-        logging.error("Testbericht kon niet worden verzonden. Controleer bot_token en chat_id.")
+        logging.error(
+            "Testbericht kon niet worden verzonden. Controleer bot_token en chat_id."
+        )
         return 1
 
     return run_bot(
@@ -245,6 +361,7 @@ def main() -> int:
         db_path=Path(args.db),
         dry_run=args.dry_run,
         seed_only=args.seed,
+        max_ai_override=args.max_ai,
     )
 
 
