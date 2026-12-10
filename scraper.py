@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import html
 import json
 import logging
+import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -58,6 +60,9 @@ class Listing:
     is_reserved: bool
     condition: str | None
     search_name: str
+    highest_bid_eur: float | None = None
+    min_bid_eur: float | None = None
+    details_fetched: bool = False
 
     @property
     def unique_key(self) -> str:
@@ -237,3 +242,81 @@ def fetch_listings(
         len(listings),
     )
     return listings
+
+
+_FULL_DESC_RE = re.compile(
+    r'<div[^>]*data-collapsable="description"[^>]*>(.*?)</div>',
+    re.IGNORECASE | re.DOTALL,
+)
+_CONFIG_RE = re.compile(r"window\.__CONFIG__\s*=\s*(\{.*?\});", re.DOTALL)
+
+
+def enrich_listing_details(
+    listing: Listing,
+    timeout_seconds: int = 15,
+    request_delay_seconds: float = 0.6,
+) -> Listing:
+    """Fetch the full listing page to get the untruncated description and current bids."""
+    if listing.details_fetched or not listing.url:
+        return listing
+
+    headers = dict(DEFAULT_HEADERS)
+    headers["Accept"] = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    req = urllib.request.Request(listing.url, headers=headers, method="GET")
+
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+            page_html = resp.read().decode("utf-8", errors="replace")
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError) as exc:
+        logger.debug("Kon detailpagina niet ophalen (%s): %s", listing.url, exc)
+        return listing
+    finally:
+        if request_delay_seconds > 0:
+            time.sleep(request_delay_seconds)
+
+    full_desc = listing.description
+    desc_match = _FULL_DESC_RE.search(page_html)
+    if desc_match:
+        raw_desc = re.sub(r"<br\s*/?>", "\n", desc_match.group(1), flags=re.IGNORECASE)
+        raw_desc = re.sub(r"<[^>]+>", " ", raw_desc)
+        cleaned = html.unescape(raw_desc)
+        cleaned = re.sub(r"[ \t]+", " ", cleaned)
+        cleaned = re.sub(r"\n\s*\n+", "\n", cleaned).strip()
+        if len(cleaned) > len(full_desc):
+            full_desc = cleaned
+
+    highest_bid: float | None = listing.highest_bid_eur
+    min_bid: float | None = listing.min_bid_eur
+    is_reserved = listing.is_reserved
+
+    cfg_match = _CONFIG_RE.search(page_html)
+    if cfg_match:
+        try:
+            cfg = json.loads(cfg_match.group(1))
+            l_data = cfg.get("listing") or {}
+            if l_data.get("isReserved"):
+                is_reserved = True
+            bids_info = l_data.get("bidsInfo") or {}
+            cur_min = bids_info.get("currentMinimumBid")
+            if isinstance(cur_min, (int, float)) and cur_min > 0:
+                min_bid = round(float(cur_min) / 100.0, 2)
+            bids = bids_info.get("bids") or []
+            bid_values: list[float] = []
+            for b in bids:
+                val = b.get("value") if isinstance(b, dict) else None
+                if isinstance(val, (int, float)) and val > 0:
+                    bid_values.append(round(float(val) / 100.0, 2))
+            if bid_values:
+                highest_bid = max(bid_values)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            pass
+
+    return replace(
+        listing,
+        description=full_desc,
+        highest_bid_eur=highest_bid,
+        min_bid_eur=min_bid,
+        is_reserved=is_reserved,
+        details_fetched=True,
+    )
+
