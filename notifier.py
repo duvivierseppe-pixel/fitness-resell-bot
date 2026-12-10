@@ -74,11 +74,12 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
         location_parts.append(f"{listing.distance_km:g} km")
     location_str = " • ".join(location_parts)
 
-    emoji = _pick_category_emoji(listing.search_name)
+    emoji = "🎁" if listing.price_type == "FREE" else _pick_category_emoji(listing.search_name)
+    free_badge = "GRATIS " if listing.price_type == "FREE" else ""
     local_badge = "🏠 LOKAAL " if listing.is_local else ""
     drop_badge = "📉 PRIJSDALING " if listing.previous_price_eur else ""
     lines = [
-        f"{emoji} <b>{drop_badge}{local_badge}[{html.escape(platform_name)}] {html.escape(listing.search_name)}</b>",
+        f"{emoji} <b>{free_badge}{drop_badge}{local_badge}[{html.escape(platform_name)}] {html.escape(listing.search_name)}</b>",
         f"<b>{html.escape(listing.title)}</b>",
         "",
         f"💶 <b>Vraagprijs:</b> {html.escape(_format_price(match))}",
