@@ -3,6 +3,18 @@
     "bot_token": "PLAK_HIER_JE_TELEGRAM_BOT_TOKEN",
     "chat_id": "PLAK_HIER_JE_TELEGRAM_CHAT_ID"
   },
+  "ai_valuation": {
+    "enabled": true,
+    "api_key": "PLAK_HIER_JE_GEMINI_API_KEY",
+    "model": "gemini-3.5-flash-lite",
+    "fallback_model": "gemini-3-flash-preview",
+    "max_percent_of_retail": 50,
+    "min_estimated_profit_eur": 350,
+    "min_resale_for_bidding_eur": 750,
+    "min_confidence": "medium",
+    "max_ai_calls_per_run": 35,
+    "request_delay_seconds": 1.0
+  },
   "request_delay_seconds": 1.5,
   "max_alerts_per_run": 15,
   "platforms": {
@@ -23,7 +35,7 @@
     "allow_bidding": true,
     "allow_free": true,
     "allow_no_price": false,
-    "min_price_eur": 50,
+    "min_price_eur": 100,
     "exclude_keywords": [
       "gezocht",
       "gevraagd",
@@ -49,48 +61,13 @@
   },
   "searches": [
     {
-      "name": "Concept2 (RowErg / SkiErg / BikeErg)",
-      "query": "concept2",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 25,
-      "min_price_eur": 150,
-      "max_price_eur": 600,
-      "must_include_any": [
-        "concept2",
-        "concept 2",
-        "rowerg",
-        "skierg",
-        "bikeerg",
-        "model c",
-        "model d",
-        "model e"
-      ]
-    },
-    {
-      "name": "Airbike / Assault Bike / Echo Bike",
-      "query": "assault bike",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 20,
-      "min_price_eur": 100,
-      "max_price_eur": 375,
-      "must_include_any": [
-        "assault",
-        "airbike",
-        "air bike",
-        "echo bike",
-        "airdyne"
-      ]
-    },
-    {
       "name": "Rogue Fitness (racks, barbells, bumpers, Echo Bike)",
       "query": "rogue",
       "category_id": 784,
       "enabled": true,
       "limit": 30,
-      "min_price_eur": 80,
-      "max_price_eur": 600,
+      "min_price_eur": 100,
+      "max_price_eur": 2000,
       "allow_no_price": true,
       "must_include_any": [
         "echo",
@@ -137,13 +114,77 @@
       ]
     },
     {
-      "name": "ATX / Hammer Strength / Gym-kwaliteit",
+      "name": "Concept2 (RowErg / SkiErg / BikeErg)",
+      "query": "concept2",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 25,
+      "min_price_eur": 150,
+      "max_price_eur": 850,
+      "allow_no_price": true,
+      "must_include_any": [
+        "concept2",
+        "concept 2",
+        "rowerg",
+        "skierg",
+        "bikeerg",
+        "model d",
+        "model e",
+        "pm5"
+      ],
+      "exclude_keywords": [
+        "pm2",
+        "model b"
+      ]
+    },
+    {
+      "name": "Technogym professionele apparatuur",
+      "query": "technogym",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 30,
+      "min_price_eur": 150,
+      "max_price_eur": 2500,
+      "allow_no_price": true,
+      "exclude_keywords": [
+        "bal",
+        "wellness ball",
+        "matje",
+        "kabeltje",
+        "sleutel",
+        "key",
+        "case"
+      ]
+    },
+    {
+      "name": "Life Fitness / Hammer Strength / Matrix",
+      "query": "life fitness",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 25,
+      "min_price_eur": 150,
+      "max_price_eur": 2500,
+      "allow_no_price": true
+    },
+    {
+      "name": "Matrix / Panatta / Gym80 / Eleiko",
+      "query": "matrix fitness",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 25,
+      "min_price_eur": 150,
+      "max_price_eur": 2500,
+      "allow_no_price": true
+    },
+    {
+      "name": "ATX / Hammer Strength krachtapparatuur",
       "query": "atx fitness",
       "category_id": 784,
       "enabled": true,
       "limit": 25,
-      "min_price_eur": 80,
-      "max_price_eur": 450,
+      "min_price_eur": 150,
+      "max_price_eur": 2000,
+      "allow_no_price": true,
       "must_include_any": [
         "atx",
         "power rack",
@@ -152,150 +193,89 @@
         "halter",
         "schijven",
         "pulley",
-        "smith"
+        "smith",
+        "leg press"
       ]
     },
     {
-      "name": "Technogym apparatuur",
-      "query": "technogym",
+      "name": "Complete Homegym / Sportschool partij",
+      "query": "homegym compleet",
       "category_id": 784,
       "enabled": true,
-      "limit": 25,
-      "min_price_eur": 120,
-      "max_price_eur": 500,
-      "exclude_keywords": [
-        "bal",
-        "wellness ball",
-        "matje",
-        "kabeltje",
-        "sleutel",
-        "key"
-      ]
+      "limit": 30,
+      "min_price_eur": 200,
+      "max_price_eur": 2500,
+      "allow_no_price": true
     },
     {
-      "name": "Life Fitness / Matrix apparatuur",
-      "query": "life fitness",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 25,
-      "min_price_eur": 120,
-      "max_price_eur": 500
-    },
-    {
-      "name": "Complete Homegym / Smith Machine / Cable Crossover",
+      "name": "Smith Machine / Cable Crossover / Functional Trainer",
       "query": "smith machine",
       "category_id": 784,
       "enabled": true,
       "limit": 25,
-      "min_price_eur": 120,
-      "max_price_eur": 450
+      "min_price_eur": 200,
+      "max_price_eur": 2000,
+      "allow_no_price": true
     },
     {
-      "name": "Power Rack / Half Rack / Squat Rack",
-      "query": "power rack",
+      "name": "Cable Crossover / Functional Trainer",
+      "query": "cable crossover",
       "category_id": 784,
       "enabled": true,
-      "limit": 30,
-      "min_price_eur": 80,
-      "max_price_eur": 240
+      "limit": 20,
+      "min_price_eur": 200,
+      "max_price_eur": 2000,
+      "allow_no_price": true
     },
     {
-      "name": "Complete Homegym sets",
-      "query": "homegym compleet",
+      "name": "Power Rack / Half Rack (zwaar / compleet)",
+      "query": "power rack",
       "category_id": 784,
       "enabled": true,
       "limit": 25,
       "min_price_eur": 150,
-      "max_price_eur": 500
+      "max_price_eur": 1500,
+      "allow_no_price": true
     },
     {
-      "name": "Verstelbare dumbbells (Bowflex / PowerBlock / NuoBell)",
-      "query": "bowflex dumbbells",
+      "name": "Assault Bike / Echo Bike / Airbike",
+      "query": "assault bike",
       "category_id": 784,
       "enabled": true,
-      "limit": 25,
-      "min_price_eur": 60,
-      "max_price_eur": 220
-    },
-    {
-      "name": "PowerBlock / NuoBell verstelbare dumbbells",
-      "query": "powerblock",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 25,
-      "min_price_eur": 60,
-      "max_price_eur": 240,
-      "must_include_any": [
-        "dumbbell",
-        "dumbell",
-        "gewichten",
-        "sport",
-        "exp",
-        "pro"
-      ],
-      "exclude_keywords": [
-        "standaard alleen",
-        "alleen rek",
-        "powerstand"
-      ]
-    },
-    {
-      "name": "Wahoo Kickr / Tacx Neo fietstrainers",
-      "query": "wahoo kickr",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 25,
+      "limit": 20,
       "min_price_eur": 100,
-      "max_price_eur": 325,
+      "max_price_eur": 550,
+      "allow_no_price": true,
       "must_include_any": [
-        "kickr",
-        "core",
-        "move",
-        "bike"
-      ],
-      "exclude_keywords": [
-        "snap",
-        "headwind",
-        "climb",
-        "mat",
-        "adapter",
-        "cassette"
+        "assault",
+        "airbike",
+        "air bike",
+        "echo bike",
+        "airdyne"
       ]
     },
     {
-      "name": "Grote partij halterschijven / bumper plates (>=50 kg, <=€1,40/kg)",
+      "name": "Grote partij halterschijven / bumper plates (>=100 kg, <=€1,40/kg)",
       "query": "halterschijven",
       "category_id": 784,
       "enabled": true,
       "limit": 35,
-      "min_price_eur": 40,
-      "max_price_eur": 600,
+      "min_price_eur": 80,
+      "max_price_eur": 1200,
       "max_price_per_kg": 1.4,
-      "min_weight_kg": 50,
+      "min_weight_kg": 100,
       "require_weight_for_kg_rule": true
     },
     {
-      "name": "Grote dumbbellset / gewichten (>=50 kg, <=€1,50/kg)",
+      "name": "Professionele dumbbellset met rek (>=100 kg, <=€1,60/kg)",
       "query": "dumbbells",
       "category_id": 784,
       "enabled": true,
       "limit": 35,
-      "min_price_eur": 50,
-      "max_price_eur": 700,
-      "max_price_per_kg": 1.5,
-      "min_weight_kg": 50,
-      "require_weight_for_kg_rule": true
-    },
-    {
-      "name": "Grote kettlebell set (>=32 kg, <=€1,50/kg)",
-      "query": "kettlebell",
-      "category_id": 784,
-      "enabled": true,
-      "limit": 25,
-      "min_price_eur": 35,
-      "max_price_eur": 350,
-      "max_price_per_kg": 1.5,
-      "min_weight_kg": 32,
+      "min_price_eur": 100,
+      "max_price_eur": 1500,
+      "max_price_per_kg": 1.6,
+      "min_weight_kg": 100,
       "require_weight_for_kg_rule": true
     }
   ]
