@@ -20,6 +20,7 @@ from notifier import TelegramNotifier
 from scraper import (
     PLATFORM_CONFIG,
     enrich_listing_details,
+    fetch_coolblue_retail_price,
     fetch_listings,
     fetch_market_comps,
     haversine_km,
@@ -351,8 +352,47 @@ def run_bot(
                                 )
                             continue
 
-                        # Live comparable market-price check on 2dehands / Marktplaats
+                        # Live Coolblue.be retail price check (prevents outdated MSRP overestimates!)
                         comp_query = valuation.market_search_query or listing.title
+                        live_retail = fetch_coolblue_retail_price(
+                            comp_query,
+                            min_plausible_eur=max(80.0, valuation.estimated_retail_eur * 0.30),
+                        )
+                        if live_retail is not None:
+                            _, cb_price = live_retail
+                            if cb_price < valuation.estimated_retail_eur:
+                                eff_p = valuation.effective_asking_price_eur
+                                new_pct = (
+                                    round((eff_p / cb_price) * 100.0, 1)
+                                    if eff_p is not None and cb_price > 0
+                                    else None
+                                )
+                                if (
+                                    new_pct is not None
+                                    and new_pct > valuator.max_percent_of_retail
+                                ):
+                                    logging.info(
+                                        "Coolblue nieuwprijs-check afgewezen: %s (prijs €%g is %g%% van Coolblue live €%g)",
+                                        listing.title,
+                                        eff_p,
+                                        new_pct,
+                                        cb_price,
+                                    )
+                                    if not dry_run:
+                                        store.mark_seen(
+                                            listing,
+                                            notified=False,
+                                            deal_reason="coolblue_retail_rejected",
+                                        )
+                                    continue
+                                valuation = replace(
+                                    valuation,
+                                    estimated_retail_eur=round(cb_price, 0),
+                                    percent_of_retail=new_pct,
+                                    retail_price_source="Coolblue live",
+                                )
+
+                        # Live comparable market-price check on 2dehands / Marktplaats
                         comp_platform = (
                             listing.platform
                             if listing.platform in ("marktplaats", "2dehands")
