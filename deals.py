@@ -131,6 +131,10 @@ def evaluate_listing(
         if (s_id and s_id in blocked_sellers) or any(b in s_name for b in blocked_sellers):
             return None
 
+    # Free-only search rule: skip non-FREE ads (like MIN_BID €0 or SEE_DESCRIPTION)
+    if search_rule.get("free_only", False) and listing.price_type != "FREE":
+        return None
+
     # Local-only search rule (e.g. smaller flips within 30 km of home)
     if search_rule.get("local_only", False) and not listing.is_local:
         return None
