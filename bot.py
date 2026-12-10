@@ -15,7 +15,7 @@ from typing import Any
 from ai_evaluator import GeminiValuator, TransientAIError
 from deals import DealMatch, evaluate_listing
 from notifier import TelegramNotifier
-from scraper import PLATFORM_CONFIG, enrich_listing_details, fetch_listings
+from scraper import PLATFORM_CONFIG, enrich_listing_details, fetch_listings, haversine_km
 from storage import ListingStore
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -85,11 +85,16 @@ def print_deal_console(match: DealMatch) -> None:
 
 def _build_notifier(config: dict[str, Any]) -> TelegramNotifier:
     tg_cfg = config.get("telegram") or {}
+    home_cfg = config.get("home_location") or {}
     bot_token = os.environ.get("TELEGRAM_BOT_TOKEN") or str(
         tg_cfg.get("bot_token") or ""
     )
     chat_id = os.environ.get("TELEGRAM_CHAT_ID") or str(tg_cfg.get("chat_id") or "")
-    return TelegramNotifier(bot_token=bot_token, chat_id=chat_id)
+    return TelegramNotifier(
+        bot_token=bot_token,
+        chat_id=chat_id,
+        home_name=str(home_cfg.get("name") or ""),
+    )
 
 
 def _build_valuator(config: dict[str, Any]) -> GeminiValuator | None:
@@ -143,6 +148,12 @@ def run_bot(
     request_delay = float(config.get("request_delay_seconds", 1.5))
     max_alerts_per_run = int(config.get("max_alerts_per_run", 15))
     ai_cfg = config.get("ai_valuation") or {}
+    home_cfg = config.get("home_location") or {}
+    home_lat = home_cfg.get("latitude")
+    home_lon = home_cfg.get("longitude")
+    local_radius_km = float(home_cfg.get("local_radius_km", 30.0))
+    local_min_profit = home_cfg.get("local_min_estimated_profit_eur")
+    local_min_resale_bidding = home_cfg.get("local_min_resale_for_bidding_eur")
     max_ai_calls = (
         max_ai_override
         if max_ai_override is not None
@@ -180,8 +191,11 @@ def run_bot(
                 if not pcfg.get("enabled", False):
                     continue
 
-                postcode = str(pcfg.get("postcode") or "").strip() or None
-                distance_km = pcfg.get("distance_km")
+                postcode = (
+                    str(search_rule.get("postcode") or pcfg.get("postcode") or "").strip()
+                    or None
+                )
+                distance_km = search_rule.get("distance_km", pcfg.get("distance_km"))
                 if distance_km is not None:
                     distance_km = int(distance_km)
 
@@ -202,6 +216,25 @@ def run_bot(
                         continue
                     if store.is_seen(listing.platform, listing.item_id):
                         continue
+
+                    # Tag distance from home location (e.g. Tremelo) for local €100 profit rule
+                    if (
+                        home_lat is not None
+                        and home_lon is not None
+                        and listing.latitude is not None
+                        and listing.longitude is not None
+                    ):
+                        dist_home = haversine_km(
+                            float(home_lat),
+                            float(home_lon),
+                            listing.latitude,
+                            listing.longitude,
+                        )
+                        listing = replace(
+                            listing,
+                            distance_from_home_km=dist_home,
+                            is_local=(dist_home <= local_radius_km),
+                        )
 
                     seen_in_run.add(listing.unique_key)
                     total_new += 1
@@ -236,7 +269,19 @@ def run_bot(
                             continue
 
                         try:
-                            valuation = valuator.evaluate(listing)
+                            valuation = valuator.evaluate(
+                                listing,
+                                min_profit_override=(
+                                    float(local_min_profit)
+                                    if listing.is_local and local_min_profit is not None
+                                    else None
+                                ),
+                                min_resale_bidding_override=(
+                                    float(local_min_resale_bidding)
+                                    if listing.is_local and local_min_resale_bidding is not None
+                                    else None
+                                ),
+                            )
                         except TransientAIError as exc:
                             logging.warning(
                                 "Tijdelijke AI-fout (%s) — advertentie blijft staan voor volgende run.",
