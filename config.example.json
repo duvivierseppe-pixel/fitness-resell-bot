@@ -11,6 +11,11 @@
     "local_min_estimated_profit_eur": 100,
     "local_min_resale_for_bidding_eur": 300
   },
+  "daily_summary": {
+    "enabled": true,
+    "hour_local": 20,
+    "timezone_offset_hours": 1
+  },
   "ai_valuation": {
     "enabled": true,
     "api_key": "PLAK_HIER_JE_GEMINI_API_KEY",
@@ -23,10 +28,12 @@
     "min_confidence_bidding": "high",
     "min_resale_demand": "high",
     "use_vision": true,
+    "max_images": 3,
     "max_ai_calls_per_run": 35,
-    "request_delay_seconds": 1.0
+    "request_delay_seconds": 0.8
   },
-  "request_delay_seconds": 1.5,
+  "request_delay_seconds": 0.4,
+  "min_price_drop_percent": 15,
   "max_alerts_per_run": 15,
   "platforms": {
     "marktplaats": {
@@ -47,6 +54,7 @@
     "allow_free": true,
     "allow_no_price": false,
     "min_price_eur": 100,
+    "blocked_sellers": [],
     "exclude_keywords": [
       "gezocht",
       "gevraagd",
@@ -78,6 +86,7 @@
       "enabled": true,
       "limit": 30,
       "min_price_eur": 100,
+      "local_min_price_eur": 40,
       "max_price_eur": 2000,
       "allow_no_price": true,
       "must_include_any": [
@@ -149,11 +158,95 @@
       ]
     },
     {
+      "name": "Concept 2 (spelfout-variant)",
+      "query": "concept 2",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 150,
+      "max_price_eur": 850,
+      "allow_no_price": true,
+      "exclude_keywords": [
+        "pm2",
+        "model b"
+      ]
+    },
+    {
+      "name": "SkiErg / BikeErg / Wattbike / WaterRower",
+      "query": "skierg",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 15,
+      "min_price_eur": 150,
+      "max_price_eur": 800,
+      "allow_no_price": true
+    },
+    {
+      "name": "Wattbike / WaterRower",
+      "query": "wattbike",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 15,
+      "min_price_eur": 150,
+      "max_price_eur": 1200,
+      "allow_no_price": true
+    },
+    {
+      "name": "WaterRower (hout / Club / A1)",
+      "query": "waterrower",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 100,
+      "max_price_eur": 750,
+      "allow_no_price": true
+    },
+    {
+      "name": "Eleiko / Competition materiaal",
+      "query": "eleiko",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 100,
+      "max_price_eur": 2500,
+      "allow_no_price": true
+    },
+    {
+      "name": "Hammer Strength krachtapparatuur",
+      "query": "hammer strength",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 150,
+      "max_price_eur": 2500,
+      "allow_no_price": true
+    },
+    {
+      "name": "Panatta / Gym80 krachtapparatuur",
+      "query": "panatta",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 150,
+      "max_price_eur": 2500,
+      "allow_no_price": true
+    },
+    {
+      "name": "Gym80 krachtapparatuur",
+      "query": "gym80",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 150,
+      "max_price_eur": 2500,
+      "allow_no_price": true
+    },
+    {
       "name": "Technogym professionele apparatuur",
       "query": "technogym",
       "category_id": 784,
       "enabled": true,
-      "limit": 30,
+      "limit": 25,
       "min_price_eur": 150,
       "max_price_eur": 2500,
       "allow_no_price": true,
@@ -168,31 +261,41 @@
       ]
     },
     {
-      "name": "Life Fitness / Hammer Strength / Matrix",
+      "name": "Techno gym (spelfout-variant)",
+      "query": "techno gym",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 15,
+      "min_price_eur": 150,
+      "max_price_eur": 2500,
+      "allow_no_price": true
+    },
+    {
+      "name": "Life Fitness / Matrix apparatuur",
       "query": "life fitness",
       "category_id": 784,
       "enabled": true,
-      "limit": 25,
+      "limit": 20,
       "min_price_eur": 150,
       "max_price_eur": 2500,
       "allow_no_price": true
     },
     {
-      "name": "Matrix / Panatta / Gym80 / Eleiko",
+      "name": "Matrix kracht & cardio",
       "query": "matrix fitness",
       "category_id": 784,
       "enabled": true,
-      "limit": 25,
+      "limit": 20,
       "min_price_eur": 150,
       "max_price_eur": 2500,
       "allow_no_price": true
     },
     {
-      "name": "ATX / Hammer Strength krachtapparatuur",
+      "name": "ATX krachtapparatuur",
       "query": "atx fitness",
       "category_id": 784,
       "enabled": true,
-      "limit": 25,
+      "limit": 20,
       "min_price_eur": 150,
       "max_price_eur": 2000,
       "allow_no_price": true,
@@ -213,8 +316,9 @@
       "query": "homegym compleet",
       "category_id": 784,
       "enabled": true,
-      "limit": 30,
+      "limit": 25,
       "min_price_eur": 200,
+      "local_min_price_eur": 80,
       "max_price_eur": 2500,
       "allow_no_price": true
     },
@@ -225,6 +329,7 @@
       "enabled": true,
       "limit": 25,
       "min_price_eur": 200,
+      "local_min_price_eur": 80,
       "max_price_eur": 2000,
       "allow_no_price": true
     },
@@ -235,16 +340,29 @@
       "enabled": true,
       "limit": 20,
       "min_price_eur": 200,
+      "local_min_price_eur": 80,
       "max_price_eur": 2000,
       "allow_no_price": true
     },
     {
-      "name": "Power Rack / Half Rack (zwaar / compleet)",
+      "name": "Power Rack / Squatrack (incl. spelfout)",
       "query": "power rack",
       "category_id": 784,
       "enabled": true,
       "limit": 25,
       "min_price_eur": 150,
+      "local_min_price_eur": 60,
+      "max_price_eur": 1500,
+      "allow_no_price": true
+    },
+    {
+      "name": "Squatrack (spelfout-variant)",
+      "query": "squatrack",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 150,
+      "local_min_price_eur": 60,
       "max_price_eur": 1500,
       "allow_no_price": true
     },
@@ -270,7 +388,7 @@
       "query": "halterschijven",
       "category_id": 784,
       "enabled": true,
-      "limit": 35,
+      "limit": 30,
       "min_price_eur": 80,
       "local_min_price_eur": 25,
       "max_price_eur": 1200,
@@ -280,13 +398,27 @@
       "require_weight_for_kg_rule": true
     },
     {
-      "name": "Professionele dumbbellset met rek (>=100 kg, lokaal >=30 kg)",
+      "name": "Professionele dumbbellset (>=100 kg, lokaal >=30 kg)",
       "query": "dumbbells",
       "category_id": 784,
       "enabled": true,
-      "limit": 35,
+      "limit": 30,
       "min_price_eur": 100,
       "local_min_price_eur": 30,
+      "max_price_eur": 1500,
+      "max_price_per_kg": 1.6,
+      "min_weight_kg": 100,
+      "local_min_weight_kg": 30,
+      "require_weight_for_kg_rule": true
+    },
+    {
+      "name": "Dumbells spelfout-variant (>=100 kg, lokaal >=30 kg)",
+      "query": "dumbells",
+      "category_id": 784,
+      "enabled": true,
+      "limit": 25,
+      "min_price_eur": 80,
+      "local_min_price_eur": 25,
       "max_price_eur": 1500,
       "max_price_per_kg": 1.6,
       "min_weight_kg": 100,
@@ -361,6 +493,34 @@
         "adapter",
         "cassette"
       ]
+    },
+    {
+      "name": "Krachtstation / Homegym rond Tremelo (30 km)",
+      "query": "krachtstation",
+      "category_id": 784,
+      "platforms": ["2dehands"],
+      "postcode": "3120",
+      "distance_km": 30,
+      "enabled": true,
+      "local_only": true,
+      "limit": 25,
+      "min_price_eur": 40,
+      "max_price_eur": 1000,
+      "allow_no_price": true
+    },
+    {
+      "name": "Homegym rond Tremelo (30 km)",
+      "query": "homegym",
+      "category_id": 784,
+      "platforms": ["2dehands"],
+      "postcode": "3120",
+      "distance_km": 30,
+      "enabled": true,
+      "local_only": true,
+      "limit": 25,
+      "min_price_eur": 40,
+      "max_price_eur": 1500,
+      "allow_no_price": true
     },
     {
       "name": "Fitnessbank / Halterbank rond Tremelo",
