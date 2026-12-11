@@ -4,10 +4,18 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 from ai_evaluator import verify_valuation_rules
-from deals import DealMatch, estimate_total_weight_kg, evaluate_listing
+from deals import (
+    DealMatch,
+    estimate_total_weight_kg,
+    evaluate_listing,
+    extract_description_price,
+    parse_listing_age_days,
+    resolve_free_listing_price,
+)
 from notifier import build_deal_reply_markup, format_deal_html
 from scraper import Listing, haversine_km
 from storage import ListingStore
@@ -533,6 +541,141 @@ class TestDealEvaluation(unittest.TestCase):
         self.assertNotIn("Tik om te kopiëren", msg)
         markup = build_deal_reply_markup(DealMatch(listing=lot, reason="test"))
         self.assertEqual(markup["inline_keyboard"][0][0]["text"], "🔨 Naar veilingkavel")
+
+    def test_listing_age_filter_rejects_old_november_ads(self) -> None:
+        ref = date(2026, 12, 11)
+        self.assertEqual(parse_listing_age_days("Vandaag", today=ref), 0)
+        self.assertEqual(parse_listing_age_days("Gisteren", today=ref), 1)
+        self.assertEqual(parse_listing_age_days("Eergisteren", today=ref), 2)
+        self.assertEqual(parse_listing_age_days("8 dec 26", today=ref), 3)
+        self.assertEqual(parse_listing_age_days("30 nov 26", today=ref), 11)
+        self.assertEqual(parse_listing_age_days("15 nov '26", today=ref), 26)
+        self.assertIsNone(parse_listing_age_days("Sluit over 14 uur", today=ref))
+
+        old_ad = make_listing(date_label="15 nov 26", price_eur=100.0)
+        fresh_ad = make_listing(date_label="Vandaag", price_eur=100.0)
+        dropped_old_ad = make_listing(
+            date_label="15 nov 26", price_eur=100.0, previous_price_eur=200.0
+        )
+        # Old ad rejected when max_listing_age_days=3
+        self.assertIsNone(
+            evaluate_listing(old_ad, {"max_price_eur": 200}, {"max_listing_age_days": 3})
+        )
+        # Fresh ad accepted
+        self.assertIsNotNone(
+            evaluate_listing(fresh_ad, {"max_price_eur": 200}, {"max_listing_age_days": 3})
+        )
+        # Fresh price drop on older ad is still accepted
+        self.assertIsNotNone(
+            evaluate_listing(
+                dropped_old_ad, {"max_price_eur": 200}, {"max_listing_age_days": 3}
+            )
+        )
+
+    def test_free_listing_price_extracted_from_description(self) -> None:
+        # Case 1: Seller says "Vraagprijs €250" in description of a FREE listing
+        self.assertEqual(
+            extract_description_price("Power rack", "Mooi rack. Vraagprijs €250, ophalen."),
+            (250.0, "SEE_DESCRIPTION"),
+        )
+        # Case 2: "Bieden vanaf €120" + retail price mentioned -> ignore retail, take 120
+        self.assertEqual(
+            extract_description_price(
+                "Makita set", "Nieuwprijs was €650. Bieden vanaf €120."
+            ),
+            (120.0, "MIN_BID"),
+        )
+        # Case 3: Genuinely free item mentioning retail price -> stays FREE!
+        self.assertEqual(
+            extract_description_price(
+                "Hometrainer gratis", "Gratis af te halen! Nieuwprijs was €400."
+            ),
+            (None, None),
+        )
+        # Case 4: Thousands separator "1.250 euro"
+        self.assertEqual(
+            extract_description_price("Technogym loopband", "In topstaat, 1.250 euro."),
+            (1250.0, "SEE_DESCRIPTION"),
+        )
+        # Case 5: "Niet gratis, doe een goed bod" -> BID, not FREE
+        self.assertEqual(
+            extract_description_price("Pokemon map", "Niet gratis! Doe een goed bod."),
+            (None, "BID"),
+        )
+
+        # resolve_free_listing_price updates Listing object cleanly
+        fake_free = make_listing(
+            title="Makita combiset",
+            description="Nieuwprijs €700. Mag weg voor €200.",
+            price_eur=0.0,
+            price_type="FREE",
+        )
+        resolved = resolve_free_listing_price(fake_free)
+        self.assertEqual(resolved.price_eur, 200.0)
+        self.assertEqual(resolved.price_type, "SEE_DESCRIPTION")
+
+        # AI fallback: even if regex didn't fire and listing is still FREE,
+        # verify_valuation_rules MUST use AI's effective_asking_price_eur (NOT force 0.0!)
+        still_free = make_listing(price_eur=0.0, price_type="FREE", is_local=True)
+        # €250 out of €350 retail -> 71% -> REJECTED!
+        parsed_overpriced = {
+            "product_summary": "Makita boor",
+            "is_valid_resell_item": True,
+            "effective_asking_price_eur": 250,
+            "estimated_retail_eur": 350,
+            "estimated_resale_eur": 260,
+            "resale_demand": "high",
+            "confidence": "high",
+            "reasoning_nl": "Te duur t.o.v. nieuwprijs.",
+            "suggested_opening_offer_eur": 125,
+        }
+        self.assertIsNone(verify_valuation_rules(still_free, parsed_overpriced, 50.0, 100.0, 300.0))
+
+        # €200 out of €800 retail, €450 resale -> ACCEPTED with offer & €250 profit!
+        parsed_good = {
+            "product_summary": "Festool TS 55 set",
+            "is_valid_resell_item": True,
+            "effective_asking_price_eur": 200,
+            "estimated_retail_eur": 800,
+            "estimated_resale_eur": 450,
+            "resale_demand": "high",
+            "confidence": "high",
+            "reasoning_nl": "Goede deal ondanks prijs in tekst.",
+            "suggested_opening_offer_eur": 175,
+        }
+        val = verify_valuation_rules(still_free, parsed_good, 50.0, 100.0, 300.0)
+        self.assertIsNotNone(val)
+        assert val is not None
+        self.assertEqual(val.effective_asking_price_eur, 200.0)
+        self.assertEqual(val.percent_of_retail, 25.0)
+        self.assertEqual(val.estimated_profit_eur, 250.0)
+        self.assertIsNotNone(val.suggested_offer_eur)
+        self.assertIsNotNone(val.suggested_message_nl)
+
+    def test_duplicate_repost_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db = Path(tmpdir) / "dup.db"
+            with ListingStore(db) as store:
+                ad1 = make_listing(
+                    platform="2dehands",
+                    item_id="a1",
+                    title="Concept2 Model D PM5",
+                    seller_name="Koen",
+                    price_eur=400.0,
+                )
+                store.mark_seen(ad1, notified=True, deal_reason="deal")
+                # Same seller + same title on Marktplaats at same price -> duplicate!
+                self.assertTrue(
+                    store.was_notified_duplicate("Concept2 Model D PM5", "Koen", 400.0, 15.0)
+                )
+                # Different seller -> NOT duplicate!
+                self.assertFalse(
+                    store.was_notified_duplicate("Concept2 Model D PM5", "Sara", 400.0, 15.0)
+                )
+                # Same seller, >= 15% lower price -> NOT duplicate (allow price drop)!
+                self.assertFalse(
+                    store.was_notified_duplicate("Concept2 Model D PM5", "Koen", 300.0, 15.0)
+                )
 
 
 if __name__ == "__main__":
