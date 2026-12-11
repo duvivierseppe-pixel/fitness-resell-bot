@@ -706,6 +706,57 @@ class TestDealEvaluation(unittest.TestCase):
         self.assertIn("rond Tremelo", status_html)
         self.assertIn("5 checks", status_html)
 
+    def test_hidden_gem_vague_listing_accepted_with_badge(self) -> None:
+        vague_ad = make_listing(
+            platform="2dehands",
+            city="Leuven",
+            title="Oude kaarten gevonden op zolder",
+            description="Geen verstand van, doe een bod.",
+            price_eur=None,
+            price_type="FAST_BID",
+            is_local=True,
+            distance_from_home_km=12.4,
+            search_name="Vage kans — Oude kaarten / verzameling (30 km)",
+        )
+        parsed_gem = {
+            "product_summary": "Zoldervondst map oude Pokémon-kaarten",
+            "is_valid_resell_item": True,
+            "is_hidden_gem": True,
+            "effective_asking_price_eur": None,
+            "estimated_retail_eur": 500,
+            "estimated_resale_eur": 260,
+            "resale_demand": "medium",
+            "confidence": "low",
+            "reasoning_nl": "Vage foto van oude map met holo's; vraag extra close-ups!",
+            "suggested_opening_offer_eur": 100,
+        }
+        # Accepted as local hidden gem (confidence=low, demand=medium, resale 260 >= 300*0.75=225)
+        val = verify_valuation_rules(
+            vague_ad, parsed_gem, 50.0, 100.0, 300.0, allow_hidden_gems=True
+        )
+        self.assertIsNotNone(val)
+        assert val is not None
+        self.assertTrue(val.is_hidden_gem)
+        msg = format_deal_html(
+            DealMatch(listing=vague_ad, reason="gem", ai_valuation=val),
+            home_name="Tremelo",
+        )
+        self.assertIn("💎 VAGE KANS", msg)
+
+        # Still REJECTED if demand is 'low' (actual unsellable junk)
+        parsed_junk = dict(parsed_gem, resale_demand="low")
+        self.assertIsNone(
+            verify_valuation_rules(
+                vague_ad, parsed_junk, 50.0, 100.0, 300.0, allow_hidden_gems=True
+            )
+        )
+        # Still REJECTED if allow_hidden_gems=False
+        self.assertIsNone(
+            verify_valuation_rules(
+                vague_ad, parsed_gem, 50.0, 100.0, 300.0, allow_hidden_gems=False
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
