@@ -555,7 +555,27 @@ class TestDealEvaluation(unittest.TestCase):
         self.assertEqual(parse_listing_age_days("8 dec 26", today=ref), 3)
         self.assertEqual(parse_listing_age_days("30 nov 26", today=ref), 11)
         self.assertEqual(parse_listing_age_days("15 nov '26", today=ref), 26)
+        self.assertEqual(parse_listing_age_days("Vandaag om 22:14", today=ref), 0)
+        self.assertEqual(parse_listing_age_days("Gisteren om 19:17", today=ref), 1)
+        self.assertEqual(parse_listing_age_days("8 dec om 19:17", today=ref), 3)
         self.assertIsNone(parse_listing_age_days("Sluit over 14 uur", today=ref))
+
+        from datetime import datetime, timezone
+        from scraper import format_posted_since
+
+        now_cet = datetime(2026, 12, 11, 22, 30, tzinfo=timezone.utc)  # 23:30 CET
+        self.assertEqual(
+            format_posted_since("2026-12-11T21:14:32Z", now_local=now_cet),
+            "Vandaag om 22:14",
+        )
+        self.assertEqual(
+            format_posted_since("2026-12-10T18:05:00Z", now_local=now_cet),
+            "Gisteren om 19:05",
+        )
+        self.assertEqual(
+            format_posted_since("2026-12-08T18:17:18Z", now_local=now_cet),
+            "8 dec om 19:17",
+        )
 
         old_ad = make_listing(date_label="15 nov 26", price_eur=100.0)
         fresh_ad = make_listing(date_label="Vandaag", price_eur=100.0)
