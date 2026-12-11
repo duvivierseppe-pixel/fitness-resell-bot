@@ -54,6 +54,9 @@ class AIValuation:
     pokemon_cards: tuple[dict[str, str], ...] = ()
     pokemon_card_prices: tuple[CardPriceResult, ...] = ()
     is_hidden_gem: bool = False
+    estimated_weight_kg: float | None = None
+    bmw_x3_fit: str | None = None
+    bmw_x3_fit_note_nl: str | None = None
 
 
 def _round_to_25(amount: float) -> int:
@@ -198,7 +201,14 @@ CRUCIALE REGELS (streng volgen):
    - Verkopers die niet weten wat ze hebben zetten vaak **vage titels of weinig tekst** neer (*"oude kaarten van zolder"*, *"fitness spullen schuur opruiming"*, *"koffiemachine zilver"*, *"partij gereedschap van opa"*, *"bureaustoel zwart"*), onscherpe foto's of alleen *"bieden"*.
    - **WIJS EEN VAGE ADVERTENTIE NIET AF alleen omdat merk/modelnummer of details ontbreken!** Als de foto's of tekst echte signalen van verborgen waarde tonen (zwaar/degelijk materiaal, grote partij, vintage kaarten/map, degelijke machine, lage prijs/bieden), zet dan **`"is_hidden_gem": true`**, geef een nuchtere schatting van `estimated_retail_eur` & `estimated_resale_eur`, zet `resale_demand` op `"medium"` of `"high"`, en leg in `reasoning_nl` kort uit waarom het een hidden gem kan zijn én wat je best even navraagt.
    - `"confidence"`: `"high"` als merk/model en staat duidelijk zijn, `"medium"` bij lichte onzekerheid, `"low"` bij vage advertenties / hidden gems zonder modelnummer.
-6. **`suggested_opening_offer_eur`:** Een realistisch laag openingsbod waarmee je na doorverkoop minstens €{int(min_profit_eur)} winst overhoudt (altijd lager dan eventuele vraagprijs).{pokemon_extra}
+6. **`suggested_opening_offer_eur`:** Een realistisch laag openingsbod waarmee je na doorverkoop minstens €{int(min_profit_eur)} winst overhoudt (altijd lager dan eventuele vraagprijs).
+7. **BMW X3 laad- & gewichtscheck (`estimated_weight_kg`, `bmw_x3_fit`, `bmw_x3_fit_note_nl`):**
+   - Schat het totale gewicht in kg (`estimated_weight_kg`, bijv. `120` voor 120 kg schijven, `185` voor commerciële loopband, `2` voor MacBook/Pokémon).
+   - Beoordeel of het in een **BMW X3** past (laadruimte met achterbank plat: ~180 cm diep × 110 cm breed × 78 cm hoog, max ~500 kg laadvermogen; een 220 cm olympische stang past tussen de voorstoelen):
+     - `"past_makkelijk"`: past zo in kofferbak of met achterbank plat (bijv. gereedschap, Pokémon, fiets met wiel eruit, Concept2 in 2 delen, dumbbells/schijven <450 kg).
+     - `"past_gedemonteerd"`: past wél in de X3 maar moet eerst uit elkaar gehaald worden (bijv. power rack, halterbank, stang van 220 cm tussen voorstoelen).
+     - `"aanhanger_nodig"`: te groot, te hoog of te zwaar (>500 kg) voor een X3 (bijv. commerciële loopband, complete sportschoolpartij, vaste cable crossover / leg press).
+   - Geef in `bmw_x3_fit_note_nl` een superkorte praktische tip (max 55 tekens, bijv. `"Bank plat, past in 2 delen"` of `"Te groot/zwaar (~190 kg): busje/aanhanger"`).{pokemon_extra}
 
 Antwoord UITSLUITEND met geldig JSON:
 {{
@@ -213,7 +223,10 @@ Antwoord UITSLUITEND met geldig JSON:
   "resale_demand": "high|medium|low",
   "confidence": "high|medium|low",
   "reasoning_nl": "string (max 2 nuchtere zinnen over echte marktwaarde, staat en risico's)",
-  "suggested_opening_offer_eur": 0{pokemon_json_fields}
+  "suggested_opening_offer_eur": 0,
+  "estimated_weight_kg": 0,
+  "bmw_x3_fit": "past_makkelijk|past_gedemonteerd|aanhanger_nodig",
+  "bmw_x3_fit_note_nl": "korte tip max 55 tekens"{pokemon_json_fields}
 }}"""
 
 
@@ -528,6 +541,26 @@ def verify_valuation_rules(
     market_search_query = str(parsed.get("market_search_query") or "").strip()[:60]
     reasoning_nl = str(parsed.get("reasoning_nl") or "").strip()
 
+    raw_weight = parsed.get("estimated_weight_kg")
+    est_weight_kg: float | None = None
+    if raw_weight is not None and raw_weight != "":
+        try:
+            w_val = float(raw_weight)
+            if 0 < w_val <= 10000:
+                est_weight_kg = round(w_val, 1)
+        except (TypeError, ValueError):
+            pass
+
+    raw_fit = str(parsed.get("bmw_x3_fit") or "").strip().lower()
+    bmw_x3_fit = (
+        raw_fit
+        if raw_fit in {"past_makkelijk", "past_gedemonteerd", "aanhanger_nodig"}
+        else None
+    )
+    if est_weight_kg is not None and est_weight_kg > 500.0:
+        bmw_x3_fit = "aanhanger_nodig"
+    bmw_x3_fit_note = str(parsed.get("bmw_x3_fit_note_nl") or "").strip()[:70] or None
+
     # Compute synchronized smart low opening offer
     raw_offer = parsed.get("suggested_opening_offer_eur")
     try:
@@ -589,6 +622,9 @@ def verify_valuation_rules(
             pokemon_condition_note_nl=poke_cond_note,
             pokemon_cards=poke_cards,
             is_hidden_gem=is_hidden_gem,
+            estimated_weight_kg=est_weight_kg,
+            bmw_x3_fit=bmw_x3_fit,
+            bmw_x3_fit_note_nl=bmw_x3_fit_note,
         )
 
     # Case B: True bidding with no price anywhere — hidden gems get slightly wider resale floor (0.75x)
@@ -623,4 +659,7 @@ def verify_valuation_rules(
         pokemon_condition_note_nl=poke_cond_note,
         pokemon_cards=poke_cards,
         is_hidden_gem=is_hidden_gem,
+        estimated_weight_kg=est_weight_kg,
+        bmw_x3_fit=bmw_x3_fit,
+        bmw_x3_fit_note_nl=bmw_x3_fit_note,
     )
