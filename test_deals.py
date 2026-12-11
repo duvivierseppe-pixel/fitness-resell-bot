@@ -864,12 +864,23 @@ class TestDealEvaluation(unittest.TestCase):
         self.assertGreaterEqual(int(far["round_trip_minutes"]), 180)
         self.assertGreaterEqual(int(far["fuel_eur"]), 35)
 
+        # Heavy cargo on return leg + trailer increases fuel cost noticeably
+        far_heavy = estimate_drive_stats(
+            125.0,
+            fuel_l_per_100km=8.5,
+            fuel_price_eur_per_l=1.70,
+            cargo_weight_kg=300.0,
+            needs_trailer=True,
+        )
+        self.assertGreater(int(far_heavy["fuel_eur"]), int(far["fuel_eur"]))
+        self.assertGreater(int(far_heavy["round_trip_minutes"]), int(far["round_trip_minutes"]))
+
         # Tremelo -> Leuven (~12 km straight line -> ~29 km round trip, ~35 min, ~€4 fuel)
         near = estimate_drive_stats(12.0, fuel_l_per_100km=8.5, fuel_price_eur_per_l=1.70)
         self.assertLessEqual(int(near["round_trip_minutes"]), 45)
         self.assertLessEqual(int(near["fuel_eur"]), 8)
 
-        # Rendered cleanly in Telegram HTML with net profit after fuel
+        # Rendered cleanly in Telegram HTML with net profit after fuel & BMW X3 fit check
         ad = make_listing(
             city="Utrecht",
             distance_from_home_km=125.0,
@@ -887,12 +898,17 @@ class TestDealEvaluation(unittest.TestCase):
                 "confidence": "high",
                 "reasoning_nl": "Topdeal.",
                 "suggested_opening_offer_eur": 550,
+                "estimated_weight_kg": 180,
+                "bmw_x3_fit": "past_gedemonteerd",
+                "bmw_x3_fit_note_nl": "Rack loshalen, achterbank plat",
             },
             50.0,
             350.0,
             850.0,
         )
         assert val is not None
+        self.assertEqual(val.estimated_weight_kg, 180.0)
+        self.assertEqual(val.bmw_x3_fit, "past_gedemonteerd")
         msg = format_deal_html(
             DealMatch(listing=ad, reason="deal", ai_valuation=val),
             home_name="Tremelo",
@@ -903,7 +919,31 @@ class TestDealEvaluation(unittest.TestCase):
         self.assertIn("BMW X3 H&amp;T", msg)
         self.assertIn("benzine", msg)
         self.assertIn("netto ~€", msg)
+        self.assertIn("Past gedemonteerd in X3 (~180 kg)", msg)
         self.assertLessEqual(len(msg), 1024)
+
+        # >500 kg payload automatically forces aanhanger_nodig
+        val_overweight = verify_valuation_rules(
+            ad,
+            {
+                "product_summary": "Complete Sportschool Partij",
+                "is_valid_resell_item": True,
+                "effective_asking_price_eur": 600,
+                "estimated_retail_eur": 3000,
+                "estimated_resale_eur": 1500,
+                "resale_demand": "high",
+                "confidence": "high",
+                "reasoning_nl": "Enorme partij.",
+                "suggested_opening_offer_eur": 550,
+                "estimated_weight_kg": 650,
+                "bmw_x3_fit": "past_makkelijk",
+            },
+            50.0,
+            350.0,
+            850.0,
+        )
+        assert val_overweight is not None
+        self.assertEqual(val_overweight.bmw_x3_fit, "aanhanger_nodig")
 
 
 if __name__ == "__main__":
