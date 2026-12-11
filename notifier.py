@@ -459,10 +459,9 @@ class TelegramNotifier:
         return "\n".join(
             [
                 "🟢 <b>Resell Bot — Live Status</b>",
-                f"🕒 <b>Laatste check:</b> {html.escape(checked_at_label)} (Brussel)",
+                f"🕒 <b>Laatste check:</b> {html.escape(checked_at_label)}",
                 f"🔎 <b>Laatste run:</b> {run_fetched} gescand • <b>{run_new}</b> nieuw ({run_local_new}{html.escape(home_part)} 🏠){html.escape(drop_part)} • <b>{run_deals_sent}</b> topdeals",
                 f"📊 <b>Vandaag totaal:</b> {day_stats.get('runs', 0)} checks • {day_stats.get('new_listings', 0)} nieuw • <b>{day_stats.get('deals_sent', 0)}</b> topdeals verstuurd",
-                "⏱️ <b>Schema:</b> Vr–zo elke 20 min (02–06u elk uur) | Ma–do elk uur (02–06u om de 2u)",
             ]
         )
 
