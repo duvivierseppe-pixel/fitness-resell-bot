@@ -76,19 +76,26 @@ def build_deal_reply_markup(match: DealMatch) -> dict[str, Any]:
 
     btn_label = "🔨 Naar veilingkavel" if listing.price_type == "AUCTION" else "🔗 Bekijk advertentie"
     row1 = [{"text": btn_label, "url": listing.url}]
-    row2: list[dict[str, str]] = []
 
+    lens_btn: dict[str, str] | None = None
     if listing.image_url and listing.image_url.startswith("http"):
         lens_url = (
             "https://lens.google.com/uploadbyurl?url="
             + urllib.parse.quote(listing.image_url, safe="")
         )
-        row2.append({"text": "🔍 Google Lens", "url": lens_url})
+        lens_btn = {"text": "🔍 Google Lens", "url": lens_url}
 
     shop_q = (
         ai.market_search_query if ai and ai.market_search_query else listing.title
     ).strip()
-    if is_pokemon_listing(listing.search_name, listing.title):
+    is_poke = is_pokemon_listing(listing.search_name, listing.title)
+    is_gaming = any(
+        k in f"{listing.search_name} {listing.title}".lower()
+        for k in ("nintendo", "switch", "gameboy", "game boy", "gamecube", "playstation", "ps5")
+    )
+
+    extra_rows: list[list[dict[str, str]]] = []
+    if is_poke:
         cm_q = (
             f"{ai.pokemon_card_prices[0].card_name} {ai.pokemon_card_prices[0].card_number}".strip()
             if ai and ai.pokemon_card_prices
@@ -98,13 +105,50 @@ def build_deal_reply_markup(match: DealMatch) -> dict[str, Any]:
             "https://www.cardmarket.com/en/Pokemon/Products/Search?searchString="
             + urllib.parse.quote_plus(cm_q[:80])
         )
-        row2.append({"text": "🃏 Cardmarket", "url": cm_url})
-    elif shop_q:
+        vinted_q = cm_q if "pokemon" in cm_q.lower() or "pokémon" in cm_q.lower() else f"pokemon {cm_q}"
+        vinted_url = (
+            "https://www.vinted.be/catalog?search_text="
+            + urllib.parse.quote_plus(vinted_q[:80])
+            + "&order=price_low_to_high"
+        )
+        extra_rows.append(
+            [
+                {"text": "🃏 Cardmarket", "url": cm_url},
+                {"text": "🟣 Vinted", "url": vinted_url},
+            ]
+        )
+        if lens_btn:
+            extra_rows.append([lens_btn])
+    elif is_gaming and shop_q:
         shop_url = (
             "https://www.google.com/search?tbm=shop&q="
             + urllib.parse.quote_plus(shop_q[:80])
         )
-        row2.append({"text": "🛒 Nieuwprijs", "url": shop_url})
+        vinted_url = (
+            "https://www.vinted.be/catalog?search_text="
+            + urllib.parse.quote_plus(shop_q[:80])
+            + "&order=price_low_to_high"
+        )
+        extra_rows.append(
+            [
+                {"text": "🛒 Nieuwprijs", "url": shop_url},
+                {"text": "🟣 Vinted", "url": vinted_url},
+            ]
+        )
+        if lens_btn:
+            extra_rows.append([lens_btn])
+    else:
+        row2: list[dict[str, str]] = []
+        if lens_btn:
+            row2.append(lens_btn)
+        if shop_q:
+            shop_url = (
+                "https://www.google.com/search?tbm=shop&q="
+                + urllib.parse.quote_plus(shop_q[:80])
+            )
+            row2.append({"text": "🛒 Nieuwprijs", "url": shop_url})
+        if row2:
+            extra_rows.append(row2)
 
     keyboard: list[list[dict[str, Any]]] = [row1]
     if (
@@ -122,8 +166,7 @@ def build_deal_reply_markup(match: DealMatch) -> dict[str, Any]:
                 }
             ]
         )
-    if row2:
-        keyboard.append(row2)
+    keyboard.extend(extra_rows)
     return {"inline_keyboard": keyboard}
 
 
