@@ -175,23 +175,35 @@ def estimate_drive_stats(
     fuel_l_per_100km: float = 8.5,
     fuel_price_eur_per_l: float = 1.70,
     road_factor: float = 1.22,
+    cargo_weight_kg: float | None = None,
+    needs_trailer: bool = False,
 ) -> dict[str, float | int]:
     """
     Estimate realistic BE/NL round-trip road distance, driving time, and fuel cost
-    from straight-line Haversine distance.
+    from straight-line Haversine distance, including return-trip cargo weight penalty
+    (and trailer drag if an aanhanger/busje is needed).
     """
     one_way_km = max(1.0, straight_line_km * road_factor)
     round_trip_km = round(one_way_km * 2.0)
-    # Realistic BE/NL speed profile: first 15 km regional (~50 km/h), highway portion (~95 km/h)
+    # Realistic BE/NL speed profile: first 15 km regional (~50 km/h), highway portion (~95 km/h; ~85 km/h w/ trailer)
     local_part = min(one_way_km, 15.0)
     highway_part = max(0.0, one_way_km - 15.0)
-    one_way_hours = (local_part / 50.0) + (highway_part / 95.0)
+    hwy_speed = 85.0 if needs_trailer else 95.0
+    one_way_hours = (local_part / 50.0) + (highway_part / hwy_speed)
     round_trip_minutes = max(5, int(round(one_way_hours * 2.0 * 60.0)))
-    fuel_eur = round((round_trip_km / 100.0) * fuel_l_per_100km * fuel_price_eur_per_l)
+
+    # Outbound leg empty (or empty trailer); return leg loaded with cargo_weight_kg
+    weight_kg = max(0.0, float(cargo_weight_kg or 0.0))
+    trailer_extra = 2.5 if needs_trailer else 0.0
+    outbound_l_per_100 = fuel_l_per_100km + trailer_extra
+    return_l_per_100 = fuel_l_per_100km + trailer_extra + (weight_kg / 100.0) * 0.4
+    total_liters = (one_way_km / 100.0) * (outbound_l_per_100 + return_l_per_100)
+    fuel_eur = round(total_liters * fuel_price_eur_per_l)
     return {
         "round_trip_km": int(round_trip_km),
         "round_trip_minutes": round_trip_minutes,
         "fuel_eur": int(fuel_eur),
+        "cargo_weight_kg": round(weight_kg, 1),
     }
 
 
@@ -367,11 +379,23 @@ def format_deal_html(
         lines.append(f"🔥 <b>Deal:</b> {html.escape(_clip(match.reason, 160))}")
 
     lines.append(f"📍 <b>Locatie:</b> {html.escape(location_str)}")
+    cargo_kg = (
+        ai.estimated_weight_kg
+        if ai is not None and ai.estimated_weight_kg is not None
+        else match.detected_kg
+    )
+    fit_code = ai.bmw_x3_fit if ai is not None else None
+    if cargo_kg is not None and cargo_kg > 500.0:
+        fit_code = "aanhanger_nodig"
+    needs_trailer = fit_code == "aanhanger_nodig"
+
     if listing.distance_from_home_km is not None and listing.distance_from_home_km >= 0:
         drive = estimate_drive_stats(
             listing.distance_from_home_km,
             fuel_l_per_100km=fuel_l_per_100km,
             fuel_price_eur_per_l=fuel_price_eur_per_l,
+            cargo_weight_kg=cargo_kg,
+            needs_trailer=needs_trailer,
         )
         dur_str = _fmt_duration_nl(int(drive["round_trip_minutes"]))
         fuel_eur = int(drive["fuel_eur"])
@@ -385,6 +409,21 @@ def format_deal_html(
             f"🚗 <b>{html.escape(car_label)}:</b> ~{html.escape(dur_str)} rijden "
             f"({rt_km} km) • ~{html.escape(_fmt_eur(fuel_eur))} benzine{html.escape(net_part)}"
         )
+
+    if fit_code or (cargo_kg is not None and cargo_kg >= 25.0):
+        fit_labels = {
+            "past_makkelijk": "✅ Past in X3",
+            "past_gedemonteerd": "🔧 Past gedemonteerd in X3",
+            "aanhanger_nodig": "⚠️ Aanhanger/busje nodig!",
+        }
+        fit_txt = fit_labels.get(fit_code or "", "📦 Lading")
+        kg_part = f" (~{cargo_kg:g} kg)" if cargo_kg is not None and cargo_kg >= 5 else ""
+        note_part = (
+            f" — {_clip(ai.bmw_x3_fit_note_nl, 55)}"
+            if ai is not None and ai.bmw_x3_fit_note_nl
+            else ""
+        )
+        lines.append(f"📦 <b>Auto-check:</b> {html.escape(fit_txt + kg_part + note_part)}")
     if listing.condition:
         lines.append(f"📦 <b>Staat:</b> {html.escape(_clip(listing.condition, 40))}")
     if listing.date_label:
