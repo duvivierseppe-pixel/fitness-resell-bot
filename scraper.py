@@ -39,6 +39,11 @@ PLATFORM_CONFIG: dict[str, dict[str, str]] = {
         "base_url": "https://www.troostwijkauctions.com",
         "api_url": "https://www.troostwijkauctions.com/search",
     },
+    "tweakers": {
+        "name": "Tweakers V&A",
+        "base_url": "https://tweakers.net",
+        "api_url": "https://tweakers.net/feeds/va/aanbod.xml",
+    },
 }
 
 DEFAULT_HEADERS = {
@@ -84,6 +89,8 @@ class Listing:
     min_bid_eur: float | None = None
     auction_bids_count: int | None = None
     auction_hours_left: float | None = None
+    view_count: int | None = None
+    favorited_count: int | None = None
     details_fetched: bool = False
 
     @property
@@ -403,6 +410,8 @@ def enrich_listing_details(
     min_bid: float | None = listing.min_bid_eur
     is_reserved = listing.is_reserved
     date_label = listing.date_label
+    view_count: int | None = listing.view_count
+    favorited_count: int | None = listing.favorited_count
 
     cfg_match = _CONFIG_RE.search(page_html)
     if cfg_match:
@@ -417,6 +426,12 @@ def enrich_listing_details(
                 formatted = format_posted_since(since_iso)
                 if formatted:
                     date_label = formatted
+            raw_views = stats.get("viewCount")
+            if isinstance(raw_views, (int, float)) and raw_views >= 0:
+                view_count = int(raw_views)
+            raw_favs = stats.get("favoritedCount")
+            if isinstance(raw_favs, (int, float)) and raw_favs >= 0:
+                favorited_count = int(raw_favs)
             bids_info = l_data.get("bidsInfo") or {}
             cur_min = bids_info.get("currentMinimumBid")
             if isinstance(cur_min, (int, float)) and cur_min > 0:
@@ -439,6 +454,8 @@ def enrich_listing_details(
         highest_bid_eur=highest_bid,
         min_bid_eur=min_bid,
         is_reserved=is_reserved,
+        view_count=view_count,
+        favorited_count=favorited_count,
         details_fetched=True,
     )
 
