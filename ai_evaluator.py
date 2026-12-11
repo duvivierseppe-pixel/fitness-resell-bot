@@ -174,8 +174,9 @@ Advertentie:
 CRUCIALE REGELS (streng volgen):
 1. **Lees de échte prijs uit de volledige omschrijving:**
    - Staat er bijv. "€150 per stuk" voor 3 stuks? Gebruik de totale prijs voor de set (OF beoordeel 1 stuk tegen 1 stuk nieuwprijs — VERGELIJK NOOIT een 1-stuk-prijs met een set-nieuwprijs!).
+   - **LET OP BIJ `Gratis (€0)`:** Verkopers zetten vaak "Gratis" in het prijsveld maar zetten in de tekst toch een vraagprijs (bijv. "€250", "vraagprijs 180 euro", "bieden vanaf €100") of "niet gratis, doe een bod"! Pak dan ALTIJD die échte vraagprijs uit de tekst als `effective_asking_price_eur` (verwar dit NIET met "nieuwprijs €800" of "t.w.v. €500"!). Staat er "niet gratis / bieden" zonder bedrag, zet dan `effective_asking_price_eur` op `null` en zet in `price_note_nl`: "Niet echt gratis — bieden". Zet `effective_asking_price_eur` ALLEEN op `0` als het écht gratis af te halen is.
    - Staat er bij `SEE_DESCRIPTION` of `FAST_BID` toch een prijs in de tekst? Vul die in bij `effective_asking_price_eur`. Als er nergens een prijs staat, zet `effective_asking_price_eur` op `null`.
-   - Zet in `price_note_nl` een korte notitie als de prijs afwijkt van het prijsveld, anders `""`.
+   - Zet in `price_note_nl` een korte notitie als de prijs afwijkt van het prijsveld (bijv. "Stond als Gratis, maar in beschrijving staat €250"), anders `""`.
 2. **Realistische nieuwprijs & snelle doorverkoopwaarde (NL/BE):**
    - `estimated_retail_eur`: de **ACTUELE laagste online straatprijs in NL/BE van vandaag** (bijv. Bol/Coolblue/Hornbach/Google Shopping) — **NOOIT oude introductie-/adviesprijzen van 2–5 jaar geleden gebruiken!** (Bijv. een Worx Landroid Vision M600 kost nieuw online vaak ~€600–€750, niet de oude introductieprijs van €1.200.)
    - `estimated_resale_eur`: conservatieve prijs waarvoor je dit **binnen 1–2 weken** op 2dehands/Marktplaats daadwerkelijk verkoopt (NIET de hoogste vraagprijs!).
@@ -471,8 +472,25 @@ def verify_valuation_rules(
         except (TypeError, ValueError):
             pass
 
+    price_note_nl = str(parsed.get("price_note_nl") or "").strip() or None
+
     if listing.price_type == "FREE":
-        effective_price: float | None = 0.0
+        if ai_eff_price is not None and ai_eff_price > 0:
+            # Falsely marked FREE: seller actually mentioned an asking price in description!
+            effective_price: float | None = ai_eff_price
+            if not price_note_nl:
+                price_note_nl = f"Stond als Gratis, maar prijs uit beschrijving: €{ai_eff_price:g}"
+        elif (
+            raw_eff is None
+            and price_note_nl
+            and any(
+                w in price_note_nl.lower()
+                for w in ("niet gratis", "niet echt gratis", "bieden")
+            )
+        ):
+            effective_price = None
+        else:
+            effective_price = 0.0
     elif ai_eff_price is not None and ai_eff_price > 0:
         # Take the higher of listed price vs extracted total price (catches "€150 per stuk = €450" & SEE_DESCRIPTION)
         effective_price = max(ai_eff_price, listing.price_eur or 0.0)
@@ -491,7 +509,6 @@ def verify_valuation_rules(
     product_summary = str(parsed.get("product_summary") or listing.title).strip()
     market_search_query = str(parsed.get("market_search_query") or "").strip()[:60]
     reasoning_nl = str(parsed.get("reasoning_nl") or "").strip()
-    price_note_nl = str(parsed.get("price_note_nl") or "").strip() or None
 
     # Compute synchronized smart low opening offer
     raw_offer = parsed.get("suggested_opening_offer_eur")
@@ -516,9 +533,10 @@ def verify_valuation_rules(
     if listing.highest_bid_eur is not None and listing.highest_bid_eur > max_offer_for_profit:
         return None
 
+    is_actually_free = (effective_price == 0.0)
     suggested_msg = (
         _build_offer_message(listing, product_summary, suggested_offer)
-        if listing.price_type != "FREE"
+        if not is_actually_free
         else None
     )
 
@@ -544,7 +562,7 @@ def verify_valuation_rules(
             reasoning_nl=reasoning_nl,
             percent_of_retail=pct_of_retail,
             estimated_profit_eur=est_profit,
-            suggested_offer_eur=suggested_offer if listing.price_type != "FREE" else None,
+            suggested_offer_eur=suggested_offer if not is_actually_free else None,
             suggested_message_nl=suggested_msg,
             market_search_query=market_search_query,
             pokemon_authenticity=poke_auth,
