@@ -72,6 +72,33 @@ class ListingStore:
             )
             """
         )
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS bot_state (
+                key TEXT PRIMARY KEY,
+                value TEXT
+            )
+            """
+        )
+        self._conn.commit()
+
+    def get_state(self, key: str) -> str | None:
+        cur = self._conn.execute(
+            "SELECT value FROM bot_state WHERE key = ?",
+            (key,),
+        )
+        row = cur.fetchone()
+        return str(row[0]) if row and row[0] is not None else None
+
+    def set_state(self, key: str, value: str) -> None:
+        self._conn.execute(
+            """
+            INSERT INTO bot_state (key, value)
+            VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """,
+            (key, value),
+        )
         self._conn.commit()
 
     def is_seen(self, platform: str, item_id: str) -> bool:
