@@ -195,6 +195,11 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
         emoji = _pick_category_emoji(listing.search_name)
     free_badge = "GRATIS " if listing.price_type == "FREE" else ""
     auction_badge = "VEILING " if listing.price_type == "AUCTION" else ""
+    gem_badge = (
+        "💎 VAGE KANS "
+        if match.ai_valuation is not None and match.ai_valuation.is_hidden_gem
+        else ""
+    )
     local_badge = "🏠 LOKAAL " if listing.is_local else ""
     drop_badge = "📉 PRIJSDALING " if listing.previous_price_eur else ""
 
@@ -212,7 +217,7 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
         price_line = f"💶 <b>Vraagprijs:</b> {html.escape(_format_price(match))}"
 
     lines = [
-        f"{emoji} <b>{auction_badge}{free_badge}{drop_badge}{local_badge}[{html.escape(platform_name)}] {html.escape(_clip(listing.search_name, 65))}</b>",
+        f"{emoji} <b>{gem_badge}{auction_badge}{free_badge}{drop_badge}{local_badge}[{html.escape(platform_name)}] {html.escape(_clip(listing.search_name, 65))}</b>",
         f"<b>{html.escape(_clip(listing.title, 100))}</b>",
         "",
         price_line,
