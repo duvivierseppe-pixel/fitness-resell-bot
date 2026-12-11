@@ -9,7 +9,10 @@
     "longitude": 4.7031,
     "local_radius_km": 30,
     "local_min_estimated_profit_eur": 100,
-    "local_min_resale_for_bidding_eur": 300
+    "local_min_resale_for_bidding_eur": 300,
+    "car_name": "BMW X3",
+    "fuel_l_per_100km": 8.5,
+    "fuel_price_eur_per_l": 1.7
   },
   "daily_summary": {
     "enabled": true,
