@@ -740,6 +740,68 @@
       "limit": 15,
       "min_price_eur": 40,
       "max_price_eur": 1500
+    },
+    {
+      "name": "Pokémon — Verzamelingen & topkaarten (Marktplaats ≥€350)",
+      "query": "pokemon",
+      "platforms": ["marktplaats"],
+      "enabled": true,
+      "limit": 25,
+      "min_price_eur": 150,
+      "max_price_eur": 2500,
+      "allow_no_price": true
+    },
+    {
+      "name": "Gereedschap — Festool (Marktplaats ≥€350)",
+      "query": "festool",
+      "platforms": ["marktplaats"],
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 150,
+      "max_price_eur": 2000,
+      "allow_no_price": true,
+      "must_include_any": ["festool"]
+    },
+    {
+      "name": "Gereedschap — Makita sets (Marktplaats ≥€350)",
+      "query": "makita set",
+      "platforms": ["marktplaats"],
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 150,
+      "max_price_eur": 1500,
+      "allow_no_price": true
+    },
+    {
+      "name": "Apple — MacBook (Marktplaats ≥€350)",
+      "query": "macbook",
+      "platforms": ["marktplaats"],
+      "enabled": true,
+      "limit": 20,
+      "min_price_eur": 250,
+      "max_price_eur": 2000,
+      "allow_no_price": true
+    },
+    {
+      "name": "Koffiemachine — Jura (Marktplaats ≥€350)",
+      "query": "jura koffie",
+      "platforms": ["marktplaats"],
+      "enabled": true,
+      "limit": 15,
+      "min_price_eur": 150,
+      "max_price_eur": 1500,
+      "allow_no_price": true
+    },
+    {
+      "name": "Design — Herman Miller (Marktplaats ≥€350)",
+      "query": "herman miller",
+      "platforms": ["marktplaats"],
+      "enabled": true,
+      "limit": 15,
+      "min_price_eur": 150,
+      "max_price_eur": 1200,
+      "allow_no_price": true,
+      "must_include_any": ["herman miller", "aeron", "mirra", "embody"]
     }
   ]
 }
