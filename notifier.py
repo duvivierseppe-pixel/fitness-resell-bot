@@ -282,7 +282,48 @@ def format_deal_html(
         f"<b>{html.escape(_clip(listing.title, 100))}</b>",
     ]
 
-    # ─── BLOCK 1: DEAL ───
+    # ─── HIGHLIGHT PRICE BANNER (Telegram shaded blockquote — instant visual pop!) ───
+    if listing.price_type == "AUCTION" and listing.highest_bid_eur is not None:
+        buy_short = f"~{_fmt_eur(listing.price_eur or 0)} all-in"
+    elif ai is not None and ai.effective_asking_price_eur is not None:
+        buy_short = "GRATIS" if ai.effective_asking_price_eur == 0 else _fmt_eur(ai.effective_asking_price_eur)
+    elif listing.price_type == "FREE":
+        buy_short = "GRATIS"
+    elif listing.price_eur is not None:
+        buy_short = _fmt_eur(listing.price_eur)
+    else:
+        buy_short = PRICE_TYPE_LABELS.get(listing.price_type, listing.price_type)
+
+    if ai is not None:
+        resale_str = _fmt_eur(ai.estimated_resale_eur)
+        banner_lines = [
+            f"🔴 <b>INKOOP:</b> <code>{html.escape(buy_short)}</code>  ➜  🟢 <b>VERKOOP:</b> <code>~{html.escape(resale_str)}</code>"
+        ]
+        if ai.estimated_profit_eur is not None:
+            if drive is not None:
+                fuel_eur = int(drive["fuel_eur"])
+                net_after_fuel = round(ai.estimated_profit_eur - fuel_eur)
+                profit_headline = f"💵 <b>NETTO WINST:</b> <code>+~{html.escape(_fmt_eur(net_after_fuel))}</code>"
+                profit_meta_parts: list[str] = []
+                if ai.percent_of_retail is not None:
+                    profit_meta_parts.append(f"{ai.percent_of_retail:g}% v/d nieuwprijs")
+                profit_meta_parts.append(f"na {_fmt_eur(fuel_eur)} benzine")
+                banner_lines.append(
+                    f"{profit_headline} <i>({html.escape(' • '.join(profit_meta_parts))})</i>"
+                )
+            else:
+                pct_part = (
+                    f" <i>({ai.percent_of_retail:g}% v/d nieuwprijs)</i>"
+                    if ai.percent_of_retail is not None
+                    else ""
+                )
+                banner_lines.append(
+                    f"💵 <b>WINST:</b> <code>+~{html.escape(_fmt_eur(ai.estimated_profit_eur))}</code>{pct_part}"
+                )
+        lines.append("")
+        lines.append("<blockquote>" + "\n".join(banner_lines) + "</blockquote>")
+
+    # ─── BLOCK 1: DEAL DETAILS ───
     deal_lines: list[str] = []
     if listing.price_type == "AUCTION" and listing.highest_bid_eur is not None:
         bids_txt = (
@@ -291,26 +332,19 @@ def format_deal_html(
             else ""
         )
         deal_lines.append(
-            f"🔴 <b>Inkoop (bod):</b> <b>{html.escape(_fmt_eur(listing.highest_bid_eur))}</b> "
+            f"🔨 <b>Huidig bod:</b> {html.escape(_fmt_eur(listing.highest_bid_eur))} "
             f"(~{html.escape(_fmt_eur(listing.price_eur or 0))} all-in incl. opgeld & BTW{html.escape(bids_txt)})"
         )
+    elif ai is None:
+        deal_lines.append(f"🔴 <b>Inkoop:</b> <code>{html.escape(_format_price(match))}</code>")
+        deal_lines.append(f"🔥 <b>Deal:</b> {html.escape(_clip(match.reason, 140))}")
     else:
-        retail_inline = ""
-        if ai is not None:
-            retail_str = _fmt_eur(ai.estimated_retail_eur)
-            retail_prefix = "" if ai.retail_price_source else "~"
-            src_tag = f" {ai.retail_price_source}" if ai.retail_price_source else ""
-            if ai.percent_of_retail is not None:
-                retail_inline = (
-                    f" • <b>{ai.percent_of_retail:g}%</b> van nieuw "
-                    f"({retail_prefix}{html.escape(retail_str)}{html.escape(src_tag)})"
-                )
-            else:
-                retail_inline = (
-                    f" • nieuw {retail_prefix}{html.escape(retail_str)}{html.escape(src_tag)}"
-                )
+        retail_str = _fmt_eur(ai.estimated_retail_eur)
+        retail_prefix = "" if ai.retail_price_source else "~"
+        src_tag = f" ({ai.retail_price_source})" if ai.retail_price_source else ""
+        price_kind = PRICE_TYPE_LABELS.get(listing.price_type, listing.price_type)
         deal_lines.append(
-            f"🔴 <b>Inkoop:</b> <b>{html.escape(_format_price(match))}</b>{retail_inline}"
+            f"• <b>Nieuwprijs{html.escape(src_tag)}:</b> {retail_prefix}{html.escape(retail_str)} • <i>{html.escape(price_kind)}</i>"
         )
 
     if (
@@ -339,16 +373,6 @@ def format_deal_html(
                 f"🔨 <b>Hoogste bod nu:</b> {html.escape(_fmt_eur(listing.highest_bid_eur))}"
             )
 
-        resale_str = _fmt_eur(ai.estimated_resale_eur)
-        profit_part = ""
-        if ai.estimated_profit_eur is not None:
-            net_part = ""
-            if drive is not None:
-                net_after_fuel = round(ai.estimated_profit_eur - int(drive["fuel_eur"]))
-                net_part = f" <i>(netto ~{html.escape(_fmt_eur(net_after_fuel))} na benzine)</i>"
-            profit_part = f" → 💵 <b>+~{html.escape(_fmt_eur(ai.estimated_profit_eur))} winst</b>{net_part}"
-        deal_lines.append(f"🟢 <b>Verkoop (resell):</b> <b>~{html.escape(resale_str)}</b>{profit_part}")
-
         if (
             ai.market_comps_count
             and ai.market_comps_min_eur is not None
@@ -373,12 +397,10 @@ def format_deal_html(
         )
         if ai.reasoning_nl:
             deal_lines.append(f"💡 <i>{html.escape(_clip(ai.reasoning_nl, 135))}</i>")
-    else:
-        deal_lines.append(f"🔥 <b>Deal:</b> {html.escape(_clip(match.reason, 140))}")
 
-    lines.append("")
-    lines.append("💰 <b>DEAL</b>")
-    lines.extend(deal_lines)
+    if deal_lines:
+        lines.append("")
+        lines.extend(deal_lines)
 
     # ─── OPTIONAL POKÉMON BLOCK ───
     if ai is not None and (
