@@ -111,6 +111,9 @@ def _build_notifier(config: dict[str, Any]) -> TelegramNotifier:
         bot_token=bot_token,
         chat_id=chat_id,
         home_name=str(home_cfg.get("name") or ""),
+        car_name=str(home_cfg.get("car_name") or "BMW X3"),
+        fuel_l_per_100km=float(home_cfg.get("fuel_l_per_100km", 8.5)),
+        fuel_price_eur_per_l=float(home_cfg.get("fuel_price_eur_per_l", 1.70)),
     )
 
 
