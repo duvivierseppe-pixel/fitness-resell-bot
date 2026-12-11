@@ -58,7 +58,7 @@ def _pick_category_emoji(search_name: str) -> str:
         return "🚲"
     if any(k in s for k in ("koffie", "sage", "jura", "espresso")):
         return "☕"
-    if any(k in s for k in ("macbook", "ipad", "sonos", "apple")):
+    if any(k in s for k in ("macbook", "ipad", "sonos", "apple", "tweakers", "tech")):
         return "💻"
     if any(k in s for k in ("pokemon", "pokémon", "nintendo", "gameboy", "playstation", "ps5")):
         return "🎮"
@@ -333,6 +333,19 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
         lines.append(f"📦 <b>Staat:</b> {html.escape(_clip(listing.condition, 40))}")
     if listing.date_label:
         lines.append(f"🕒 <b>Geplaatst:</b> {html.escape(_clip(listing.date_label, 30))}")
+    if listing.view_count is not None or listing.favorited_count is not None:
+        stat_bits: list[str] = []
+        if listing.view_count is not None:
+            stat_bits.append(f"{listing.view_count} views")
+        if listing.favorited_count is not None:
+            fav_word = "fav" if listing.favorited_count == 1 else "favs"
+            stat_bits.append(f"❤️ {listing.favorited_count} {fav_word}")
+        fresh_tag = (
+            " ⚡ <b>VERS!</b>"
+            if listing.view_count is not None and listing.view_count <= 25
+            else ""
+        )
+        lines.append(f"👀 <b>Bereik:</b> {' • '.join(stat_bits)}{fresh_tag}")
     if listing.seller_name and listing.seller_name != "Onbekend":
         sid = f" (id: {listing.seller_id})" if listing.seller_id else ""
         lines.append(f"👤 <b>Verkoper:</b> {html.escape(_clip(listing.seller_name + sid, 50))}")
