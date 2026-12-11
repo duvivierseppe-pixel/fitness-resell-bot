@@ -15,7 +15,7 @@ from typing import Any
 
 from ai_evaluator import GeminiValuator, TransientAIError
 from auctions import enrich_auction_lot, fetch_auction_lots
-from deals import DealMatch, evaluate_listing
+from deals import DealMatch, evaluate_listing, resolve_free_listing_price
 from notifier import TelegramNotifier
 from scraper import (
     PLATFORM_CONFIG,
@@ -259,6 +259,19 @@ def run_bot(
                     if status == "seen":
                         continue
 
+                    if status == "new" and store.was_notified_duplicate(
+                        listing.title,
+                        listing.seller_name,
+                        listing.price_eur,
+                        min_drop_pct=min_price_drop_pct,
+                    ):
+                        seen_in_run.add(listing.unique_key)
+                        if not dry_run:
+                            store.mark_seen(
+                                listing, notified=False, deal_reason="duplicate_repost"
+                            )
+                        continue
+
                     # Tag distance from home location (e.g. Tremelo) for local €100 profit rule
                     if (
                         home_lat is not None
@@ -311,10 +324,13 @@ def run_bot(
 
                         total_ai_checked += 1
                         # Fetch full untruncated description + current bids before AI valuation
+                        was_listed_free = listing.price_type == "FREE"
                         if listing.price_type == "AUCTION":
                             listing = enrich_auction_lot(listing)
                         else:
                             listing = enrich_listing_details(listing)
+                            if listing.price_type == "FREE":
+                                listing = resolve_free_listing_price(listing)
                         if global_filters.get("exclude_reserved", True) and listing.is_reserved:
                             if not dry_run:
                                 store.mark_seen(listing, notified=False, deal_reason="reserved")
@@ -351,6 +367,31 @@ def run_bot(
                                     listing, notified=False, deal_reason="ai_rejected"
                                 )
                             continue
+
+                        # If listing was marked FREE, but regex or Gemini found a real price in description,
+                        # ensure the displayed price & badge reflect the real price (never "GRATIS")!
+                        if was_listed_free:
+                            if (
+                                valuation.effective_asking_price_eur is not None
+                                and valuation.effective_asking_price_eur > 0
+                            ):
+                                if listing.price_type == "FREE":
+                                    listing = replace(
+                                        listing,
+                                        price_eur=valuation.effective_asking_price_eur,
+                                        price_type="SEE_DESCRIPTION",
+                                    )
+                                if not valuation.price_note_nl:
+                                    valuation = replace(
+                                        valuation,
+                                        price_note_nl=(
+                                            f"Stond als Gratis, maar in beschrijving staat €{valuation.effective_asking_price_eur:g}"
+                                        ),
+                                    )
+                            elif valuation.effective_asking_price_eur is None and listing.price_type == "FREE":
+                                listing = replace(
+                                    listing, price_eur=None, price_type="BID"
+                                )
 
                         # Live Coolblue.be retail price check (prevents outdated MSRP overestimates!)
                         comp_query = valuation.market_search_query or listing.title
