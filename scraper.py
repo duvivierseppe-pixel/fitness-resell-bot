@@ -12,7 +12,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
 
@@ -313,6 +315,55 @@ _FULL_DESC_RE = re.compile(
 )
 _CONFIG_RE = re.compile(r"window\.__CONFIG__\s*=\s*(\{.*?\});", re.DOTALL)
 
+_MONTH_ABBR_NL = (
+    "",
+    "jan",
+    "feb",
+    "mrt",
+    "apr",
+    "mei",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "okt",
+    "nov",
+    "dec",
+)
+
+
+def format_posted_since(
+    since_iso: str, now_local: datetime | None = None
+) -> str | None:
+    """Format an ISO UTC timestamp (e.g. '2026-12-11T21:14:32Z') into Dutch Brussels time."""
+    raw = (since_iso or "").strip()
+    if not raw:
+        return None
+    try:
+        dt_utc = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt_utc.tzinfo is None:
+        dt_utc = dt_utc.replace(tzinfo=timezone.utc)
+    try:
+        tz = ZoneInfo("Europe/Brussels")
+    except Exception:
+        tz = timezone(timedelta(hours=1))
+    dt_local = dt_utc.astimezone(tz)
+    ref = now_local.astimezone(tz) if now_local is not None else datetime.now(tz)
+    hhmm = dt_local.strftime("%H:%M")
+    delta_days = (ref.date() - dt_local.date()).days
+    if delta_days == 0:
+        return f"Vandaag om {hhmm}"
+    if delta_days == 1:
+        return f"Gisteren om {hhmm}"
+    if delta_days == 2:
+        return f"Eergisteren om {hhmm}"
+    mon = _MONTH_ABBR_NL[dt_local.month]
+    if dt_local.year == ref.year:
+        return f"{dt_local.day} {mon} om {hhmm}"
+    return f"{dt_local.day} {mon} '{dt_local.year % 100:02d} om {hhmm}"
+
 
 def enrich_listing_details(
     listing: Listing,
@@ -351,6 +402,7 @@ def enrich_listing_details(
     highest_bid: float | None = listing.highest_bid_eur
     min_bid: float | None = listing.min_bid_eur
     is_reserved = listing.is_reserved
+    date_label = listing.date_label
 
     cfg_match = _CONFIG_RE.search(page_html)
     if cfg_match:
@@ -359,6 +411,12 @@ def enrich_listing_details(
             l_data = cfg.get("listing") or {}
             if l_data.get("isReserved"):
                 is_reserved = True
+            stats = l_data.get("stats") or {}
+            since_iso = stats.get("since")
+            if isinstance(since_iso, str) and since_iso.strip():
+                formatted = format_posted_since(since_iso)
+                if formatted:
+                    date_label = formatted
             bids_info = l_data.get("bidsInfo") or {}
             cur_min = bids_info.get("currentMinimumBid")
             if isinstance(cur_min, (int, float)) and cur_min > 0:
@@ -377,6 +435,7 @@ def enrich_listing_details(
     return replace(
         listing,
         description=full_desc,
+        date_label=date_label,
         highest_bid_eur=highest_bid,
         min_bid_eur=min_bid,
         is_reserved=is_reserved,
