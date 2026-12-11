@@ -114,7 +114,7 @@ def build_deal_reply_markup(match: DealMatch) -> dict[str, Any]:
         extra_rows.append(
             [
                 {"text": "🃏 Cardmarket", "url": cm_url},
-                {"text": "🟣 Vinted", "url": vinted_url},
+                {"text": "🔵 Vinted", "url": vinted_url},
             ]
         )
         if lens_btn:
@@ -132,7 +132,7 @@ def build_deal_reply_markup(match: DealMatch) -> dict[str, Any]:
         extra_rows.append(
             [
                 {"text": "🛒 Nieuwprijs", "url": shop_url},
-                {"text": "🟣 Vinted", "url": vinted_url},
+                {"text": "🔵 Vinted", "url": vinted_url},
             ]
         )
         if lens_btn:
@@ -291,7 +291,7 @@ def format_deal_html(
             else ""
         )
         deal_lines.append(
-            f"• <b>Bod:</b> {html.escape(_fmt_eur(listing.highest_bid_eur))} "
+            f"🔴 <b>Inkoop (bod):</b> <b>{html.escape(_fmt_eur(listing.highest_bid_eur))}</b> "
             f"(~{html.escape(_fmt_eur(listing.price_eur or 0))} all-in incl. opgeld & BTW{html.escape(bids_txt)})"
         )
     else:
@@ -310,7 +310,7 @@ def format_deal_html(
                     f" • nieuw {retail_prefix}{html.escape(retail_str)}{html.escape(src_tag)}"
                 )
         deal_lines.append(
-            f"• <b>Prijs:</b> {html.escape(_format_price(match))}{retail_inline}"
+            f"🔴 <b>Inkoop:</b> <b>{html.escape(_format_price(match))}</b>{retail_inline}"
         )
 
     if (
@@ -323,20 +323,20 @@ def format_deal_html(
             * 100.0
         )
         deal_lines.append(
-            f"• <b>Prijsdaling:</b> {html.escape(_fmt_eur(listing.previous_price_eur))} "
+            f"📉 <b>Prijsdaling:</b> {html.escape(_fmt_eur(listing.previous_price_eur))} "
             f"→ {html.escape(_fmt_eur(listing.price_eur))} (<b>-{drop_pct}%</b>)"
         )
 
     if ai is not None:
         if ai.price_note_nl:
-            deal_lines.append(f"• ⚠️ <b>Let op:</b> {html.escape(_clip(ai.price_note_nl, 90))}")
+            deal_lines.append(f"⚠️ <b>Let op:</b> {html.escape(_clip(ai.price_note_nl, 90))}")
         if (
             listing.price_type != "AUCTION"
             and listing.highest_bid_eur is not None
             and listing.highest_bid_eur > 0
         ):
             deal_lines.append(
-                f"• <b>Hoogste bod nu:</b> {html.escape(_fmt_eur(listing.highest_bid_eur))}"
+                f"🔨 <b>Hoogste bod nu:</b> {html.escape(_fmt_eur(listing.highest_bid_eur))}"
             )
 
         resale_str = _fmt_eur(ai.estimated_resale_eur)
@@ -346,8 +346,8 @@ def format_deal_html(
             if drive is not None:
                 net_after_fuel = round(ai.estimated_profit_eur - int(drive["fuel_eur"]))
                 net_part = f" <i>(netto ~{html.escape(_fmt_eur(net_after_fuel))} na benzine)</i>"
-            profit_part = f" → <b>+~{html.escape(_fmt_eur(ai.estimated_profit_eur))} winst</b>{net_part}"
-        deal_lines.append(f"• <b>Resell:</b> ~{html.escape(resale_str)}{profit_part}")
+            profit_part = f" → 💵 <b>+~{html.escape(_fmt_eur(ai.estimated_profit_eur))} winst</b>{net_part}"
+        deal_lines.append(f"🟢 <b>Verkoop (resell):</b> <b>~{html.escape(resale_str)}</b>{profit_part}")
 
         if (
             ai.market_comps_count
@@ -355,7 +355,7 @@ def format_deal_html(
             and ai.market_comps_median_eur is not None
         ):
             deal_lines.append(
-                f"• <b>Marktcheck ({ai.market_comps_count} online):</b> "
+                f"📊 <b>Marktcheck ({ai.market_comps_count} online):</b> "
                 f"vanaf {html.escape(_fmt_eur(ai.market_comps_min_eur))} • "
                 f"mediaan {html.escape(_fmt_eur(ai.market_comps_median_eur))}"
             )
@@ -368,13 +368,13 @@ def format_deal_html(
         list_price = max(50, int(round((anchor * 1.12) / 25.0) * 25))
         fast_sell = max(50, int(round(anchor / 25.0) * 25))
         deal_lines.append(
-            f"• <b>Doorverkooptip:</b> zet {html.escape(_fmt_eur(list_price))} "
+            f"🏷️ <b>Doorverkooptip:</b> zet {html.escape(_fmt_eur(list_price))} "
             f"→ snel weg rond {html.escape(_fmt_eur(fast_sell))}"
         )
         if ai.reasoning_nl:
             deal_lines.append(f"💡 <i>{html.escape(_clip(ai.reasoning_nl, 135))}</i>")
     else:
-        deal_lines.append(f"• <b>Deal:</b> {html.escape(_clip(match.reason, 140))}")
+        deal_lines.append(f"🔥 <b>Deal:</b> {html.escape(_clip(match.reason, 140))}")
 
     lines.append("")
     lines.append("💰 <b>DEAL</b>")
