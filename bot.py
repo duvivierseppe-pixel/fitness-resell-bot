@@ -16,7 +16,12 @@ from zoneinfo import ZoneInfo
 
 from ai_evaluator import GeminiValuator, TransientAIError
 from auctions import enrich_auction_lot, fetch_auction_lots
-from deals import DealMatch, evaluate_listing, resolve_free_listing_price
+from deals import (
+    DealMatch,
+    evaluate_listing,
+    parse_listing_age_days,
+    resolve_free_listing_price,
+)
 from notifier import TelegramNotifier
 from scraper import (
     PLATFORM_CONFIG,
@@ -337,6 +342,21 @@ def run_bot(
                             if not dry_run:
                                 store.mark_seen(listing, notified=False, deal_reason="reserved")
                             continue
+
+                        # Re-check exact age after enrichment (catches bumped old ads that faked "Vandaag")
+                        max_age_days = search_rule.get(
+                            "max_listing_age_days", global_filters.get("max_listing_age_days")
+                        )
+                        if (
+                            max_age_days is not None
+                            and listing.price_type != "AUCTION"
+                            and listing.previous_price_eur is None
+                        ):
+                            exact_age = parse_listing_age_days(listing.date_label)
+                            if exact_age is not None and exact_age > int(max_age_days):
+                                if not dry_run:
+                                    store.mark_seen(listing, notified=False, deal_reason="bumped_too_old")
+                                continue
 
                         try:
                             valuation = valuator.evaluate(
