@@ -916,9 +916,10 @@ class TestDealEvaluation(unittest.TestCase):
             fuel_l_per_100km=8.5,
             fuel_price_eur_per_l=1.70,
         )
+        self.assertIn("<blockquote>", msg)
         self.assertIn("BMW X3 H&amp;T", msg)
         self.assertIn("benzine", msg)
-        self.assertIn("netto ~€", msg)
+        self.assertIn("NETTO WINST:", msg)
         self.assertIn("Past gedemonteerd in X3 (~180 kg)", msg)
         self.assertLessEqual(len(msg), 1024)
 
