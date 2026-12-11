@@ -95,6 +95,7 @@ def parse_listing_age_days(date_label: str, today: date | None = None) -> int | 
     raw = (date_label or "").strip().lower()
     if not raw or raw.startswith("sluit"):
         return None
+    raw = re.sub(r"\s+om\s+\d{1,2}:\d{2}$", "", raw).strip()
 
     ref = today or date.today()
     if raw in {"vandaag", "nu", "zojuist"} or any(
