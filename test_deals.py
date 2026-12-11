@@ -855,6 +855,56 @@ class TestDealEvaluation(unittest.TestCase):
         self.assertEqual(parsed_tw[1].price_type, "BID")
         self.assertIsNone(parsed_tw[1].price_eur)
 
+    def test_bmw_x3_drive_time_and_fuel_estimate(self) -> None:
+        from notifier import estimate_drive_stats
+
+        # Tremelo -> Utrecht (~125 km straight line -> ~305 km round trip, ~3u30, ~€44 fuel)
+        far = estimate_drive_stats(125.0, fuel_l_per_100km=8.5, fuel_price_eur_per_l=1.70)
+        self.assertGreaterEqual(int(far["round_trip_km"]), 280)
+        self.assertGreaterEqual(int(far["round_trip_minutes"]), 180)
+        self.assertGreaterEqual(int(far["fuel_eur"]), 35)
+
+        # Tremelo -> Leuven (~12 km straight line -> ~29 km round trip, ~35 min, ~€4 fuel)
+        near = estimate_drive_stats(12.0, fuel_l_per_100km=8.5, fuel_price_eur_per_l=1.70)
+        self.assertLessEqual(int(near["round_trip_minutes"]), 45)
+        self.assertLessEqual(int(near["fuel_eur"]), 8)
+
+        # Rendered cleanly in Telegram HTML with net profit after fuel
+        ad = make_listing(
+            city="Utrecht",
+            distance_from_home_km=125.0,
+            is_local=False,
+        )
+        val = verify_valuation_rules(
+            ad,
+            {
+                "product_summary": "Rogue Monster Rack",
+                "is_valid_resell_item": True,
+                "effective_asking_price_eur": 600,
+                "estimated_retail_eur": 2000,
+                "estimated_resale_eur": 1100,
+                "resale_demand": "high",
+                "confidence": "high",
+                "reasoning_nl": "Topdeal.",
+                "suggested_opening_offer_eur": 550,
+            },
+            50.0,
+            350.0,
+            850.0,
+        )
+        assert val is not None
+        msg = format_deal_html(
+            DealMatch(listing=ad, reason="deal", ai_valuation=val),
+            home_name="Tremelo",
+            car_name="BMW X3",
+            fuel_l_per_100km=8.5,
+            fuel_price_eur_per_l=1.70,
+        )
+        self.assertIn("BMW X3 H&amp;T", msg)
+        self.assertIn("benzine", msg)
+        self.assertIn("netto ~€", msg)
+        self.assertLessEqual(len(msg), 1024)
+
 
 if __name__ == "__main__":
     unittest.main()
