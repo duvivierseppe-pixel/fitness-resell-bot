@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date, timedelta
 from typing import Any, TYPE_CHECKING
 
 from scraper import Listing
@@ -24,6 +25,206 @@ _PAIR_HINT_RE = re.compile(
     r"\b(?:paar|set\s+van\s+2|2\s+stuks|per\s+stuk|elk)\b",
     re.IGNORECASE,
 )
+
+_DUTCH_MONTHS: dict[str, int] = {
+    "jan": 1,
+    "feb": 2,
+    "mrt": 3,
+    "maa": 3,
+    "apr": 4,
+    "mei": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "okt": 10,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+}
+
+_DATE_DMY_RE = re.compile(
+    r"^\s*(\d{1,2})\s+([a-z]{3,4})\.?(?:\s+'?(\d{2,4}))?\s*$",
+    re.IGNORECASE,
+)
+
+# Retail/MSRP context words right before a price that must NOT be mistaken for seller's asking price
+_RETAIL_CONTEXT_RE = re.compile(
+    r"(?:nieuw\s*prijs|winkel\s*prijs|advies\s*prijs|nieuw\s*waarde|nieuwe\s*prijs|"
+    r"kost(?:te)?\s*nieuw|nieuw\s*kost(?:te)?|nieuw\s*voor|nieuw\s*[:=-]?|"
+    r"t\.?\s*w\.?\s*v\.?|waarde(?:\s*van)?|gekocht\s*voor|betaald|aankoop\s*prijs|factuur|bon)"
+    r"(?:\s+(?:was|is|bedraagt|ligt|rond|de|op|ongeveer|ca\.?|van|nu|nieuw)){0,4}\s*[:=-]?\s*$",
+    re.IGNORECASE,
+)
+
+# Explicit asking-price labels in Dutch/Flemish descriptions
+_LABELED_PRICE_RE = re.compile(
+    r"\b(?P<label>vraagprijs|vaste\s+prijs|richtprijs|prijs|te\s+koop\s+voor|mag\s+weg\s+voor|"
+    r"voor\s+slechts|bieden\s+vanaf|vanaf|minimum\s*prijs|min\.?\s*prijs|overname\s*prijs)\s*"
+    r"[:=-]?\s*(?:€|eur(?:o)?\.?)?\s*(?P<amount>\d{1,2}\.\d{3}|\d{1,4}(?:[.,]\d{1,2})?)(?:\s*(?:€|eur(?:o)?\b|,-))?",
+    re.IGNORECASE,
+)
+
+# Explicit currency amounts (€250, 1.250 euro, 250,-)
+_CURRENCY_PRICE_RE = re.compile(
+    r"(?:€\s*(?P<euro_first>\d{1,2}\.\d{3}|\d{1,4}(?:[.,]\d{1,2})?))|"
+    r"(?:(?<!\d)(?P<euro_after>\d{1,2}\.\d{3}|\d{1,4}(?:[.,]\d{1,2})?)\s*(?:euro|eur\b|€|,-))",
+    re.IGNORECASE,
+)
+
+# Phrases indicating a listing marked "Gratis" is NOT actually free
+_NOT_FREE_RE = re.compile(
+    r"\b(?:niet\s+gratis|is\s+niet\s+gratis|geen\s+gratis|n\.?o\.?t\.?k\.?|"
+    r"doe\s+een\s+(?:goed|serieus|mooi|fatsoenlijk)?\s*bod|"
+    r"tegen\s+elk\s+aannemelijk\s+bod|bieden\s+naar\s+waarde|prijs\s+op\s+aanvraag)\b",
+    re.IGNORECASE,
+)
+
+
+def parse_listing_age_days(date_label: str, today: date | None = None) -> int | None:
+    """
+    Parse Marktplaats/2dehands Dutch date labels into age in whole days.
+
+    Examples:
+    - "Vandaag", "Nu", "2 uur geleden" -> 0
+    - "Gisteren" -> 1
+    - "Eergisteren" -> 2
+    - "30 nov 26", "5 dec '26" -> exact day difference
+    - "Sluit over 12u" (auctions) -> None
+    """
+    raw = (date_label or "").strip().lower()
+    if not raw or raw.startswith("sluit"):
+        return None
+
+    ref = today or date.today()
+    if raw in {"vandaag", "nu", "zojuist"} or any(
+        tok in raw for tok in ("minuut", "minuten", "uur", "uren", "sec")
+    ):
+        return 0
+    if raw == "gisteren":
+        return 1
+    if raw == "eergisteren":
+        return 2
+
+    m_rel = re.search(r"(\d+)\s*(dag|dagen|week|weken|maand|maanden)", raw)
+    if m_rel:
+        n = int(m_rel.group(1))
+        unit = m_rel.group(2)
+        if unit.startswith("dag"):
+            return n
+        if unit.startswith("we"):
+            return n * 7
+        return n * 30
+
+    m_dmy = _DATE_DMY_RE.match(raw)
+    if m_dmy:
+        day = int(m_dmy.group(1))
+        month = _DUTCH_MONTHS.get(m_dmy.group(2)[:3].lower())
+        if month is None:
+            return None
+        year_str = m_dmy.group(3)
+        if year_str:
+            year = int(year_str)
+            if year < 100:
+                year += 2000
+        else:
+            year = ref.year
+        try:
+            posted = date(year, month, day)
+        except ValueError:
+            return None
+        if not year_str and posted > ref + timedelta(days=1):
+            try:
+                posted = date(year - 1, month, day)
+            except ValueError:
+                return None
+        return max(0, (ref - posted).days)
+
+    return None
+
+
+def _parse_eur_amount(raw: str) -> float | None:
+    """Parse Dutch/EU price string like '250', '1.250', '150,50' into float."""
+    s = raw.strip()
+    if not s:
+        return None
+    # Handle thousands separator like 1.250 (dot followed by 3 digits)
+    if re.fullmatch(r"\d{1,2}\.\d{3}", s):
+        s = s.replace(".", "")
+    else:
+        s = s.replace(",", ".")
+    try:
+        val = float(s)
+    except ValueError:
+        return None
+    # Ignore €0 or unrealistic tiny/huge numbers (e.g. phone numbers, model years)
+    if val < 5.0 or val > 25000.0:
+        return None
+    return round(val, 2)
+
+
+def extract_description_price(
+    title: str, description: str = ""
+) -> tuple[float | None, str | None]:
+    """
+    Extract a real seller asking price from a listing marked FREE.
+
+    Returns (price_eur, price_type_override):
+    - (250.0, "SEE_DESCRIPTION") or (120.0, "MIN_BID") if a real asking price is found
+    - (None, "BID") if text says "niet gratis" / "doe een bod" without an amount
+    - (None, None) if the listing appears genuinely free
+    """
+    text = f"{title}\n{description}".strip()
+    if not text:
+        return None, None
+
+    # 1. Explicit asking-price labels take highest priority
+    labeled_prices: list[tuple[float, str]] = []
+    for match in _LABELED_PRICE_RE.finditer(text):
+        prefix = text[max(0, match.start() - 35) : match.start()]
+        if _RETAIL_CONTEXT_RE.search(prefix):
+            continue
+        amount = _parse_eur_amount(match.group("amount"))
+        if amount is not None:
+            label = match.group("label").lower()
+            ptype = "MIN_BID" if "vanaf" in label else "SEE_DESCRIPTION"
+            labeled_prices.append((amount, ptype))
+    if labeled_prices:
+        # Prefer the first explicit asking price mentioned by the seller
+        return labeled_prices[0]
+
+    # 2. Explicit currency expressions (€250, 250 euro, 250,-) not preceded by retail-price words
+    currency_prices: list[float] = []
+    for match in _CURRENCY_PRICE_RE.finditer(text):
+        prefix = text[max(0, match.start() - 40) : match.start()]
+        if _RETAIL_CONTEXT_RE.search(prefix):
+            continue
+        raw_amt = match.group("euro_first") or match.group("euro_after") or ""
+        amount = _parse_eur_amount(raw_amt)
+        if amount is not None:
+            currency_prices.append(amount)
+    if currency_prices:
+        # Take the max plausible price if multiple items/prices are listed so we don't under-price a bundle
+        return max(currency_prices), "SEE_DESCRIPTION"
+
+    # 3. "Niet gratis" / "doe een goed bod" without explicit number -> treat as BID, not FREE
+    if _NOT_FREE_RE.search(text):
+        return None, "BID"
+
+    return None, None
+
+
+def resolve_free_listing_price(listing: Listing) -> Listing:
+    """
+    If a listing is marked FREE but mentions an asking price in its title/description,
+    override price_eur and price_type so it is evaluated as a priced/bidding listing.
+    """
+    if listing.price_type != "FREE":
+        return listing
+    price_eur, new_type = extract_description_price(listing.title, listing.description)
+    if new_type is None:
+        return listing
+    return replace(listing, price_eur=price_eur, price_type=new_type)
 
 
 @dataclass(frozen=True)
@@ -129,6 +330,19 @@ def evaluate_listing(
         s_name = (listing.seller_name or "").strip().lower()
         s_id = (listing.seller_id or "").strip().lower()
         if (s_id and s_id in blocked_sellers) or any(b in s_name for b in blocked_sellers):
+            return None
+
+    # Skip stale/old listings (e.g. from previous months) unless it's a fresh price drop or auction
+    max_age_days = search_rule.get(
+        "max_listing_age_days", global_filters.get("max_listing_age_days")
+    )
+    if (
+        max_age_days is not None
+        and listing.price_type != "AUCTION"
+        and listing.previous_price_eur is None
+    ):
+        age_days = parse_listing_age_days(listing.date_label)
+        if age_days is not None and age_days > int(max_age_days):
             return None
 
     # Free-only search rule: skip non-FREE ads (like MIN_BID €0 or SEE_DESCRIPTION)
