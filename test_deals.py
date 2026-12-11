@@ -500,6 +500,11 @@ class TestDealEvaluation(unittest.TestCase):
         markup = build_deal_reply_markup(match)
         all_btn_texts = [b["text"] for row in markup["inline_keyboard"] for b in row]
         self.assertIn("🃏 Cardmarket", all_btn_texts)
+        self.assertIn("🟣 Vinted", all_btn_texts)
+        vinted_btns = [
+            b for row in markup["inline_keyboard"] for b in row if b["text"] == "🟣 Vinted"
+        ]
+        self.assertIn("vinted.be/catalog?search_text=pokemon+", vinted_btns[0]["url"])
         self.assertTrue(any("Kopieer bodbericht" in t for t in all_btn_texts))
         copy_btns = [
             b for row in markup["inline_keyboard"] for b in row if "copy_text" in b
@@ -676,6 +681,30 @@ class TestDealEvaluation(unittest.TestCase):
                 self.assertFalse(
                     store.was_notified_duplicate("Concept2 Model D PM5", "Koen", 300.0, 15.0)
                 )
+
+                # bot_state key-value persistence (for pinned live status message ID)
+                self.assertIsNone(store.get_state("status_message_id"))
+                store.set_state("status_message_id", "4242")
+                self.assertEqual(store.get_state("status_message_id"), "4242")
+                store.set_state("status_message_id", "4243")
+                self.assertEqual(store.get_state("status_message_id"), "4243")
+
+        from notifier import TelegramNotifier
+
+        notif = TelegramNotifier("tok", "chat", home_name="Tremelo")
+        status_html = notif.format_live_status_html(
+            checked_at_label="11-12 01:49",
+            day_stats={"runs": 5, "new_listings": 42, "deals_sent": 2},
+            run_fetched=1050,
+            run_new=12,
+            run_local_new=3,
+            run_price_drops=1,
+            run_deals_sent=0,
+        )
+        self.assertIn("Resell Bot — Live Status", status_html)
+        self.assertIn("11-12 01:49", status_html)
+        self.assertIn("rond Tremelo", status_html)
+        self.assertIn("5 checks", status_html)
 
 
 if __name__ == "__main__":
