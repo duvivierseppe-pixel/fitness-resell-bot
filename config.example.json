@@ -25,8 +25,9 @@
     "min_estimated_profit_eur": 350,
     "min_resale_for_bidding_eur": 850,
     "min_confidence": "medium",
-    "min_confidence_bidding": "high",
+    "min_confidence_bidding": "medium",
     "min_resale_demand": "high",
+    "allow_hidden_gems": true,
     "use_vision": true,
     "max_images": 3,
     "max_ai_calls_per_run": 35,
@@ -802,6 +803,46 @@
       "max_price_eur": 1200,
       "allow_no_price": true,
       "must_include_any": ["herman miller", "aeron", "mirra", "embody"]
+    },
+    {
+      "name": "Vage kans — Gewichten / Fitness partij (30 km)",
+      "query": "gewichten",
+      "category_id": 784,
+      "platforms": ["2dehands"],
+      "postcode": "3120",
+      "distance_km": 30,
+      "enabled": true,
+      "local_only": true,
+      "limit": 20,
+      "min_price_eur": 20,
+      "max_price_eur": 1200,
+      "allow_no_price": true
+    },
+    {
+      "name": "Vage kans — Partij gereedschap / schuur (30 km)",
+      "query": "partij gereedschap",
+      "platforms": ["2dehands"],
+      "postcode": "3120",
+      "distance_km": 30,
+      "enabled": true,
+      "local_only": true,
+      "limit": 15,
+      "min_price_eur": 25,
+      "max_price_eur": 1200,
+      "allow_no_price": true
+    },
+    {
+      "name": "Vage kans — Oude kaarten / verzameling (30 km)",
+      "query": "oude kaarten",
+      "platforms": ["2dehands"],
+      "postcode": "3120",
+      "distance_km": 30,
+      "enabled": true,
+      "local_only": true,
+      "limit": 15,
+      "min_price_eur": 15,
+      "max_price_eur": 1000,
+      "allow_no_price": true
     }
   ]
 }
