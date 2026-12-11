@@ -12,6 +12,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from ai_evaluator import GeminiValuator, TransientAIError
 from auctions import enrich_auction_lot, fetch_auction_lots
@@ -531,10 +532,13 @@ def run_bot(
             store.count_seen(),
         )
 
-        # Record daily stats and send once-per-day heartbeat summary at configured local hour
+        # Record daily stats, update single pinned live status message, and send 20:00 summary
         if not dry_run and not seed_only:
             tz_offset = int(summary_cfg.get("timezone_offset_hours", 1))
-            now_local = datetime.now(timezone(timedelta(hours=tz_offset)))
+            try:
+                now_local = datetime.now(ZoneInfo("Europe/Brussels"))
+            except Exception:
+                now_local = datetime.now(timezone(timedelta(hours=tz_offset)))
             day_key = now_local.strftime("%Y-%m-%d")
             day_stats = store.record_run_stats(
                 day_key=day_key,
@@ -545,6 +549,24 @@ def run_bot(
                 ai_checked=total_ai_checked,
                 deals_sent=total_sent,
             )
+
+            # Update single pinned live status message in Telegram (keeps chat clean)
+            raw_status_id = store.get_state("status_message_id")
+            status_msg_id = int(raw_status_id) if raw_status_id and raw_status_id.isdigit() else None
+            checked_label = now_local.strftime("%d-%m %H:%M")
+            new_status_id = notifier.update_live_status(
+                message_id=status_msg_id,
+                checked_at_label=checked_label,
+                day_stats=day_stats,
+                run_fetched=total_fetched,
+                run_new=total_new,
+                run_local_new=total_local_new,
+                run_price_drops=total_price_drops,
+                run_deals_sent=total_sent,
+            )
+            if new_status_id is not None and new_status_id != status_msg_id:
+                store.set_state("status_message_id", str(new_status_id))
+
             if (
                 summary_cfg.get("enabled", False)
                 and day_stats.get("summary_sent", 0) == 0
