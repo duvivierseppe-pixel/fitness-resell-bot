@@ -367,7 +367,9 @@ class TelegramNotifier:
             and "PLAK_HIER" not in self.chat_id
         )
 
-    def _post_json(self, method: str, payload: dict[str, Any]) -> bool:
+    def _post_json_result(
+        self, method: str, payload: dict[str, Any]
+    ) -> tuple[bool, dict[str, Any] | None, str]:
         url = f"https://api.telegram.org/bot{self.bot_token}/{method}"
         body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
@@ -379,14 +381,20 @@ class TelegramNotifier:
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
                 result = json.loads(resp.read().decode("utf-8"))
-                return bool(result.get("ok"))
+                return bool(result.get("ok")), result, ""
         except urllib.error.HTTPError as exc:
             err_body = exc.read().decode("utf-8", errors="replace")
+            if "message is not modified" in err_body.lower():
+                return True, None, "not_modified"
             logger.error("Telegram API fout (%s %s): %s", method, exc.code, err_body)
-            return False
+            return False, None, err_body
         except (urllib.error.URLError, TimeoutError) as exc:
             logger.error("Telegram netwerkfout (%s): %s", method, exc)
-            return False
+            return False, None, str(exc)
+
+    def _post_json(self, method: str, payload: dict[str, Any]) -> bool:
+        ok, _, _ = self._post_json_result(method, payload)
+        return ok
 
     def send_text(
         self, html_text: str, reply_markup: dict[str, Any] | None = None
@@ -434,3 +442,90 @@ class TelegramNotifier:
             ]
         )
         return self.send_text(text)
+
+    def format_live_status_html(
+        self,
+        checked_at_label: str,
+        day_stats: dict[str, int],
+        run_fetched: int,
+        run_new: int,
+        run_local_new: int,
+        run_price_drops: int,
+        run_deals_sent: int,
+    ) -> str:
+        """Build a compact single-message live status dashboard for Telegram."""
+        home_part = f" rond {self.home_name}" if self.home_name else " lokaal"
+        drop_part = f" • {run_price_drops} prijsdaling(en)" if run_price_drops > 0 else ""
+        return "\n".join(
+            [
+                "🟢 <b>Resell Bot — Live Status</b>",
+                f"🕒 <b>Laatste check:</b> {html.escape(checked_at_label)} (Brussel)",
+                f"🔎 <b>Laatste run:</b> {run_fetched} gescand • <b>{run_new}</b> nieuw ({run_local_new}{html.escape(home_part)} 🏠){html.escape(drop_part)} • <b>{run_deals_sent}</b> topdeals",
+                f"📊 <b>Vandaag totaal:</b> {day_stats.get('runs', 0)} checks • {day_stats.get('new_listings', 0)} nieuw • <b>{day_stats.get('deals_sent', 0)}</b> topdeals verstuurd",
+                "⏱️ <b>Schema:</b> Vr–zo elke 20 min (02–06u elk uur) | Ma–do elk uur (02–06u om de 2u)",
+            ]
+        )
+
+    def update_live_status(
+        self,
+        message_id: int | None,
+        checked_at_label: str,
+        day_stats: dict[str, int],
+        run_fetched: int,
+        run_new: int,
+        run_local_new: int,
+        run_price_drops: int,
+        run_deals_sent: int,
+    ) -> int | None:
+        """Edit the single pinned live status message, or create & pin it on first run."""
+        text = self.format_live_status_html(
+            checked_at_label=checked_at_label,
+            day_stats=day_stats,
+            run_fetched=run_fetched,
+            run_new=run_new,
+            run_local_new=run_local_new,
+            run_price_drops=run_price_drops,
+            run_deals_sent=run_deals_sent,
+        )
+        if message_id is not None:
+            ok, _, _ = self._post_json_result(
+                "editMessageText",
+                {
+                    "chat_id": self.chat_id,
+                    "message_id": int(message_id),
+                    "text": text,
+                    "parse_mode": "HTML",
+                    "disable_web_page_preview": True,
+                },
+            )
+            if ok:
+                return int(message_id)
+            logger.warning(
+                "Kon live statusbericht %s niet bijwerken; maak een nieuw vastgezet bericht aan.",
+                message_id,
+            )
+
+        ok, resp, _ = self._post_json_result(
+            "sendMessage",
+            {
+                "chat_id": self.chat_id,
+                "text": text,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+                "disable_notification": True,
+            },
+        )
+        if not ok or not isinstance(resp, dict):
+            return message_id
+        new_id = (resp.get("result") or {}).get("message_id")
+        if isinstance(new_id, int):
+            self._post_json_result(
+                "pinChatMessage",
+                {
+                    "chat_id": self.chat_id,
+                    "message_id": new_id,
+                    "disable_notification": True,
+                },
+            )
+            return new_id
+        return message_id
