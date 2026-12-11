@@ -53,6 +53,7 @@ class AIValuation:
     pokemon_condition_note_nl: str | None = None
     pokemon_cards: tuple[dict[str, str], ...] = ()
     pokemon_card_prices: tuple[CardPriceResult, ...] = ()
+    is_hidden_gem: bool = False
 
 
 def _round_to_25(amount: float) -> int:
@@ -190,10 +191,13 @@ CRUCIALE REGELS (streng volgen):
      - *Tuin / BBQ / Design:* Gebarsten keramiek bij Kamado, robotmaaier zonder laadstation/pincode, merkloze imitatie-bureaustoel i.p.v. echte Herman Miller, oude Dyson V6/V7/V8 → `resale_demand: "low"`.
 3. **`resale_demand` (hoe snel verkoopbaar op 2dehands/Marktplaats):**
    - `"high"`: Zeer gewild en verkoopt binnen dagen tot 2 weken (topmerken in nette staat, duidelijke inhoud/foto's).
-   - `"medium"`: Verkoopbaar maar kleinere doelgroep of duurt langer.
-   - `"low"`: Oud, zwaar, beschadigd, onduidelijk/vaag, ontbrekende onderdelen, of lage vraag.
-4. **`is_valid_resell_item`:** `false` bij losse accessoires/kabels/hoezen, lege dozen, kleding, namaak/replica, defecte spullen of zakelijke nieuwprijzen.
-5. **`confidence`:** `"high"` alleen als merk, exact model/inhoud én staat duidelijk blijken uit foto's + tekst. Bij vage advertenties zonder details ALTIJD `"low"`!
+   - `"medium"`: Verkoopbaar met solide interesse, OF een vage advertentie / zoldervondst waarvan het producttype populair is maar de exacte details nog even nagevraagd moeten worden.
+   - `"low"`: Oud, zwaar, beschadigd, ontbrekende essentiële onderdelen, of lage vraag.
+4. **`is_valid_resell_item`:** `false` bij losse accessoires/kabels/hoezen, lege dozen, kleding, namaak/replica, duidelijk kapotte rommel of zakelijke nieuwprijzen.
+5. **`confidence` & `is_hidden_gem` (BELANGRIJK — VAGE ADVERTENTIES / HIDDEN GEMS):**
+   - Verkopers die niet weten wat ze hebben zetten vaak **vage titels of weinig tekst** neer (*"oude kaarten van zolder"*, *"fitness spullen schuur opruiming"*, *"koffiemachine zilver"*, *"partij gereedschap van opa"*, *"bureaustoel zwart"*), onscherpe foto's of alleen *"bieden"*.
+   - **WIJS EEN VAGE ADVERTENTIE NIET AF alleen omdat merk/modelnummer of details ontbreken!** Als de foto's of tekst echte signalen van verborgen waarde tonen (zwaar/degelijk materiaal, grote partij, vintage kaarten/map, degelijke machine, lage prijs/bieden), zet dan **`"is_hidden_gem": true`**, geef een nuchtere schatting van `estimated_retail_eur` & `estimated_resale_eur`, zet `resale_demand` op `"medium"` of `"high"`, en leg in `reasoning_nl` kort uit waarom het een hidden gem kan zijn én wat je best even navraagt.
+   - `"confidence"`: `"high"` als merk/model en staat duidelijk zijn, `"medium"` bij lichte onzekerheid, `"low"` bij vage advertenties / hidden gems zonder modelnummer.
 6. **`suggested_opening_offer_eur`:** Een realistisch laag openingsbod waarmee je na doorverkoop minstens €{int(min_profit_eur)} winst overhoudt (altijd lager dan eventuele vraagprijs).{pokemon_extra}
 
 Antwoord UITSLUITEND met geldig JSON:
@@ -201,6 +205,7 @@ Antwoord UITSLUITEND met geldig JSON:
   "product_summary": "string",
   "market_search_query": "korte 2-4 woorden zoekterm voor exact dit model op 2dehands/Marktplaats (bijv. 'Sage Barista Express' of 'Concept2 Model D PM5')",
   "is_valid_resell_item": true,
+  "is_hidden_gem": false,
   "effective_asking_price_eur": null,
   "price_note_nl": "",
   "estimated_retail_eur": 0,
@@ -243,8 +248,9 @@ class GeminiValuator:
         min_estimated_profit_eur: float = 350.0,
         min_resale_for_bidding_eur: float = 850.0,
         min_confidence: str = "medium",
-        min_confidence_bidding: str = "high",
+        min_confidence_bidding: str = "medium",
         min_resale_demand: str = "high",
+        allow_hidden_gems: bool = True,
         use_vision: bool = True,
         max_images: int = 3,
         timeout_seconds: int = 35,
@@ -264,6 +270,7 @@ class GeminiValuator:
         self.min_confidence = min_confidence.lower()
         self.min_confidence_bidding = min_confidence_bidding.lower()
         self.min_resale_demand = min_resale_demand.lower()
+        self.allow_hidden_gems = bool(allow_hidden_gems)
         self.use_vision = use_vision
         self.max_images = max(1, min(int(max_images), 5))
         self.timeout_seconds = timeout_seconds
@@ -375,6 +382,7 @@ class GeminiValuator:
             min_confidence=self.min_confidence,
             min_confidence_bidding=self.min_confidence_bidding,
             min_resale_demand=self.min_resale_demand,
+            allow_hidden_gems=self.allow_hidden_gems,
         )
         if valuation is None:
             return None
@@ -415,8 +423,9 @@ def verify_valuation_rules(
     min_estimated_profit_eur: float = 350.0,
     min_resale_for_bidding_eur: float = 850.0,
     min_confidence: str = "medium",
-    min_confidence_bidding: str = "high",
+    min_confidence_bidding: str = "medium",
     min_resale_demand: str = "high",
+    allow_hidden_gems: bool = True,
 ) -> AIValuation | None:
     """Apply strict deterministic Python math & liquidity rules on top of AI JSON."""
     is_valid = parsed.get(
@@ -446,8 +455,13 @@ def verify_valuation_rules(
                 )
         poke_cards = tuple(cleaned_cards)
 
+    is_hidden_gem = bool(parsed.get("is_hidden_gem", False))
     resale_demand = str(parsed.get("resale_demand") or "low").lower()
-    if DEMAND_RANK.get(resale_demand, 0) < DEMAND_RANK.get(min_resale_demand, 2):
+    # Hidden gems allow "medium" demand (never "low" unsellable junk!)
+    effective_min_demand = (
+        "medium" if (allow_hidden_gems and is_hidden_gem) else min_resale_demand
+    )
+    if DEMAND_RANK.get(resale_demand, 0) < DEMAND_RANK.get(effective_min_demand, 2):
         return None
 
     confidence = str(parsed.get("confidence") or "low").lower()
@@ -501,8 +515,12 @@ def verify_valuation_rules(
     if listing.highest_bid_eur is not None and listing.highest_bid_eur > 0:
         effective_price = max(effective_price or 0.0, listing.highest_bid_eur)
 
-    # Stricter confidence required when there is NO asking price (bidding)
-    required_conf = min_confidence if effective_price is not None else min_confidence_bidding
+    # Hidden gems are allowed even with "low" confidence (vague title/photos = often the best bargains!)
+    required_conf = (
+        "low"
+        if (allow_hidden_gems and is_hidden_gem)
+        else (min_confidence if effective_price is not None else min_confidence_bidding)
+    )
     if CONFIDENCE_RANK.get(confidence, 0) < CONFIDENCE_RANK.get(required_conf, 1):
         return None
 
@@ -570,10 +588,16 @@ def verify_valuation_rules(
             pokemon_condition_grade=poke_cond,
             pokemon_condition_note_nl=poke_cond_note,
             pokemon_cards=poke_cards,
+            is_hidden_gem=is_hidden_gem,
         )
 
-    # Case B: True bidding with no price anywhere — must be high-demand, high-confidence, high-resale!
-    if resale < min_resale_for_bidding_eur:
+    # Case B: True bidding with no price anywhere — hidden gems get slightly wider resale floor (0.75x)
+    effective_min_bidding_resale = (
+        min_resale_for_bidding_eur * 0.75
+        if (allow_hidden_gems and is_hidden_gem)
+        else min_resale_for_bidding_eur
+    )
+    if resale < effective_min_bidding_resale:
         return None
     if (resale - suggested_offer) < min_estimated_profit_eur:
         return None
@@ -598,4 +622,5 @@ def verify_valuation_rules(
         pokemon_condition_grade=poke_cond,
         pokemon_condition_note_nl=poke_cond_note,
         pokemon_cards=poke_cards,
+        is_hidden_gem=is_hidden_gem,
     )
