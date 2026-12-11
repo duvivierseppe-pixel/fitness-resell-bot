@@ -777,6 +777,84 @@ class TestDealEvaluation(unittest.TestCase):
             )
         )
 
+    def test_views_favorites_priority_sort_and_tweakers_rss(self) -> None:
+        from bot import candidate_priority_key
+        from tweakers import parse_tweakers_rss
+
+        # 1. Views & favorites formatting + VERS badge when <= 25 views
+        fresh_ad = make_listing(
+            title="Concept2 Model D PM5",
+            date_label="Vandaag om 22:14",
+            view_count=8,
+            favorited_count=1,
+            is_local=True,
+            distance_from_home_km=11.2,
+        )
+        msg = format_deal_html(DealMatch(listing=fresh_ad, reason="deal"), home_name="Tremelo")
+        self.assertIn("8 views", msg)
+        self.assertIn("❤️ 1 fav", msg)
+        self.assertIn("VERS!", msg)
+
+        # High view count -> no VERS badge
+        older_ad = make_listing(date_label="Gisteren om 14:00", view_count=180, favorited_count=9)
+        msg_old = format_deal_html(DealMatch(listing=older_ad, reason="deal"), home_name="Tremelo")
+        self.assertIn("180 views", msg_old)
+        self.assertIn("❤️ 9 favs", msg_old)
+        self.assertNotIn("VERS!", msg_old)
+
+        # 2. Smart priority sort: local Vandaag > local Gisteren > far Vandaag > far Gisteren
+        c_far_old = make_listing(item_id="1", is_local=False, date_label="Gisteren")
+        c_far_new = make_listing(item_id="2", is_local=False, date_label="Vandaag")
+        c_loc_old = make_listing(item_id="3", is_local=True, date_label="Gisteren", distance_from_home_km=10.0)
+        c_loc_new = make_listing(item_id="4", is_local=True, date_label="Vandaag", distance_from_home_km=15.0)
+        ordered = sorted(
+            [c_far_old, c_far_new, c_loc_old, c_loc_new], key=candidate_priority_key
+        )
+        self.assertEqual([x.item_id for x in ordered], ["4", "3", "2", "1"])
+
+        # 3. Tweakers V&A RSS parser
+        sample_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"><channel>
+          <item>
+            <title>A: Apple MacBook Pro M3 14 inch - \xe2\x82\xac 1.050,-</title>
+            <link>https://tweakers.net/aanbod/4274766/macbook-pro-m3.html</link>
+            <description>In nieuwstaat met doos en factuur.</description>
+            <author>TechSeller</author>
+            <category>Laptops</category>
+            <guid>https://tweakers.net/aanbod/4274766</guid>
+            <pubDate>Fri, 11 Dec 2026 23:29:14 +0100</pubDate>
+          </item>
+          <item>
+            <title>V: Gezocht PlayStation 5 - \xe2\x82\xac 300,-</title>
+            <link>https://tweakers.net/aanbod/9999999/gezocht-ps5.html</link>
+            <description>Ik zoek een PS5</description>
+            <author>Buyer</author>
+            <category>Consoles</category>
+            <guid>https://tweakers.net/aanbod/9999999</guid>
+            <pubDate>Fri, 11 Dec 2026 23:20:00 +0100</pubDate>
+          </item>
+          <item>
+            <title>A: Sonos Arc Ultra - Bieden</title>
+            <link>https://tweakers.net/aanbod/4274770/sonos-arc.html</link>
+            <description>Zwart, compleet.</description>
+            <author>AudioFan</author>
+            <category>Soundbars</category>
+            <guid>https://tweakers.net/aanbod/4274770</guid>
+            <pubDate>Fri, 11 Dec 2026 23:10:00 +0100</pubDate>
+          </item>
+        </channel></rss>"""
+        parsed_tw = parse_tweakers_rss(sample_xml, search_name="Tweakers V&A", limit=40)
+        self.assertEqual(len(parsed_tw), 2)
+        self.assertEqual(parsed_tw[0].platform, "tweakers")
+        self.assertEqual(parsed_tw[0].item_id, "4274766")
+        self.assertEqual(parsed_tw[0].title, "Apple MacBook Pro M3 14 inch")
+        self.assertEqual(parsed_tw[0].price_eur, 1050.0)
+        self.assertEqual(parsed_tw[0].price_type, "FIXED")
+        self.assertIn("23:29", parsed_tw[0].date_label)
+        self.assertTrue(parsed_tw[0].details_fetched)
+        self.assertEqual(parsed_tw[1].price_type, "BID")
+        self.assertIsNone(parsed_tw[1].price_eur)
+
 
 if __name__ == "__main__":
     unittest.main()
