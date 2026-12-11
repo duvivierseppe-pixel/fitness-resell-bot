@@ -500,9 +500,9 @@ class TestDealEvaluation(unittest.TestCase):
         markup = build_deal_reply_markup(match)
         all_btn_texts = [b["text"] for row in markup["inline_keyboard"] for b in row]
         self.assertIn("🃏 Cardmarket", all_btn_texts)
-        self.assertIn("🟣 Vinted", all_btn_texts)
+        self.assertIn("🔵 Vinted", all_btn_texts)
         vinted_btns = [
-            b for row in markup["inline_keyboard"] for b in row if b["text"] == "🟣 Vinted"
+            b for row in markup["inline_keyboard"] for b in row if b["text"] == "🔵 Vinted"
         ]
         self.assertIn("vinted.be/catalog?search_text=pokemon+", vinted_btns[0]["url"])
         self.assertTrue(any("Kopieer bodbericht" in t for t in all_btn_texts))
