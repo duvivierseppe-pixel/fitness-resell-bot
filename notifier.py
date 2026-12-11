@@ -170,7 +170,45 @@ def build_deal_reply_markup(match: DealMatch) -> dict[str, Any]:
     return {"inline_keyboard": keyboard}
 
 
-def format_deal_html(match: DealMatch, home_name: str = "") -> str:
+def estimate_drive_stats(
+    straight_line_km: float,
+    fuel_l_per_100km: float = 8.5,
+    fuel_price_eur_per_l: float = 1.70,
+    road_factor: float = 1.22,
+) -> dict[str, float | int]:
+    """
+    Estimate realistic BE/NL round-trip road distance, driving time, and fuel cost
+    from straight-line Haversine distance.
+    """
+    one_way_km = max(1.0, straight_line_km * road_factor)
+    round_trip_km = round(one_way_km * 2.0)
+    # Realistic BE/NL speed profile: first 15 km regional (~50 km/h), highway portion (~95 km/h)
+    local_part = min(one_way_km, 15.0)
+    highway_part = max(0.0, one_way_km - 15.0)
+    one_way_hours = (local_part / 50.0) + (highway_part / 95.0)
+    round_trip_minutes = max(5, int(round(one_way_hours * 2.0 * 60.0)))
+    fuel_eur = round((round_trip_km / 100.0) * fuel_l_per_100km * fuel_price_eur_per_l)
+    return {
+        "round_trip_km": int(round_trip_km),
+        "round_trip_minutes": round_trip_minutes,
+        "fuel_eur": int(fuel_eur),
+    }
+
+
+def _fmt_duration_nl(total_minutes: int) -> str:
+    hours, mins = divmod(max(1, total_minutes), 60)
+    if hours == 0:
+        return f"{mins} min"
+    return f"{hours}u{mins:02d}"
+
+
+def format_deal_html(
+    match: DealMatch,
+    home_name: str = "",
+    car_name: str = "BMW X3",
+    fuel_l_per_100km: float = 8.5,
+    fuel_price_eur_per_l: float = 1.70,
+) -> str:
     """Format a DealMatch as safe Telegram HTML guaranteed <= 1024 chars with closed tags."""
     listing = match.listing
     platform_name = PLATFORM_CONFIG.get(listing.platform, {}).get(
@@ -329,6 +367,24 @@ def format_deal_html(match: DealMatch, home_name: str = "") -> str:
         lines.append(f"🔥 <b>Deal:</b> {html.escape(_clip(match.reason, 160))}")
 
     lines.append(f"📍 <b>Locatie:</b> {html.escape(location_str)}")
+    if listing.distance_from_home_km is not None and listing.distance_from_home_km >= 0:
+        drive = estimate_drive_stats(
+            listing.distance_from_home_km,
+            fuel_l_per_100km=fuel_l_per_100km,
+            fuel_price_eur_per_l=fuel_price_eur_per_l,
+        )
+        dur_str = _fmt_duration_nl(int(drive["round_trip_minutes"]))
+        fuel_eur = int(drive["fuel_eur"])
+        rt_km = int(drive["round_trip_km"])
+        net_part = ""
+        if ai is not None and ai.estimated_profit_eur is not None:
+            net_after_fuel = round(ai.estimated_profit_eur - fuel_eur)
+            net_part = f" → netto ~{_fmt_eur(net_after_fuel)}"
+        car_label = f"{car_name} H&T" if car_name else "H&T"
+        lines.append(
+            f"🚗 <b>{html.escape(car_label)}:</b> ~{html.escape(dur_str)} rijden "
+            f"({rt_km} km) • ~{html.escape(_fmt_eur(fuel_eur))} benzine{html.escape(net_part)}"
+        )
     if listing.condition:
         lines.append(f"📦 <b>Staat:</b> {html.escape(_clip(listing.condition, 40))}")
     if listing.date_label:
@@ -370,11 +426,17 @@ class TelegramNotifier:
         chat_id: str,
         timeout_seconds: int = 15,
         home_name: str = "",
+        car_name: str = "BMW X3",
+        fuel_l_per_100km: float = 8.5,
+        fuel_price_eur_per_l: float = 1.70,
     ) -> None:
         self.bot_token = bot_token.strip()
         self.chat_id = str(chat_id).strip()
         self.timeout_seconds = timeout_seconds
         self.home_name = home_name.strip()
+        self.car_name = car_name.strip()
+        self.fuel_l_per_100km = float(fuel_l_per_100km)
+        self.fuel_price_eur_per_l = float(fuel_price_eur_per_l)
 
     @property
     def is_configured(self) -> bool:
@@ -428,7 +490,13 @@ class TelegramNotifier:
         return self._post_json("sendMessage", payload)
 
     def send_deal(self, match: DealMatch) -> bool:
-        caption = format_deal_html(match, home_name=self.home_name)
+        caption = format_deal_html(
+            match,
+            home_name=self.home_name,
+            car_name=self.car_name,
+            fuel_l_per_100km=self.fuel_l_per_100km,
+            fuel_price_eur_per_l=self.fuel_price_eur_per_l,
+        )
         reply_markup = build_deal_reply_markup(match)
         if match.listing.image_url:
             sent = self._post_json(
