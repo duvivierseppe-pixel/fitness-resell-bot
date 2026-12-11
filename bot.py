@@ -122,8 +122,9 @@ def _build_valuator(config: dict[str, Any]) -> GeminiValuator | None:
             ai_cfg.get("min_resale_for_bidding_eur", 850.0)
         ),
         min_confidence=str(ai_cfg.get("min_confidence") or "medium"),
-        min_confidence_bidding=str(ai_cfg.get("min_confidence_bidding") or "high"),
+        min_confidence_bidding=str(ai_cfg.get("min_confidence_bidding") or "medium"),
         min_resale_demand=str(ai_cfg.get("min_resale_demand") or "high"),
+        allow_hidden_gems=bool(ai_cfg.get("allow_hidden_gems", True)),
         use_vision=bool(ai_cfg.get("use_vision", True)),
         max_images=int(ai_cfg.get("max_images", 3)),
         request_delay_seconds=float(ai_cfg.get("request_delay_seconds", 1.0)),
