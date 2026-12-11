@@ -52,6 +52,10 @@ class ListingStore:
             self._conn.execute(
                 "ALTER TABLE seen_listings ADD COLUMN last_checked_utc TEXT"
             )
+        if "seller_name" not in cols:
+            self._conn.execute(
+                "ALTER TABLE seen_listings ADD COLUMN seller_name TEXT"
+            )
 
         self._conn.execute(
             """
@@ -111,6 +115,49 @@ class ListingStore:
 
         return "seen", (float(ref_price) if ref_price is not None else None)
 
+    def was_notified_duplicate(
+        self,
+        title: str,
+        seller_name: str,
+        current_price_eur: float | None,
+        min_drop_pct: float = 15.0,
+    ) -> bool:
+        """
+        Detect cross-platform duplicates or seller reposts of an already-notified deal
+        (same title + seller_name without a >= min_drop_pct price drop).
+        """
+        norm_title = (title or "").strip().lower()
+        norm_seller = (seller_name or "").strip().lower()
+        if not norm_title or not norm_seller or norm_seller == "onbekend":
+            return False
+        cur = self._conn.execute(
+            """
+            SELECT last_price_eur, price_eur
+            FROM seen_listings
+            WHERE notified = 1
+              AND LOWER(TRIM(title)) = ?
+              AND LOWER(TRIM(COALESCE(seller_name, ''))) = ?
+            """,
+            (norm_title, norm_seller),
+        )
+        rows = cur.fetchall()
+        if not rows:
+            return False
+        for last_p, orig_p in rows:
+            ref_price = last_p if last_p is not None else orig_p
+            if (
+                ref_price is not None
+                and ref_price > 0
+                and current_price_eur is not None
+                and current_price_eur > 0
+                and current_price_eur < ref_price
+            ):
+                drop_pct = ((ref_price - current_price_eur) / ref_price) * 100.0
+                if drop_pct >= min_drop_pct:
+                    continue
+            return True
+        return False
+
     def mark_seen(
         self,
         listing: Listing,
@@ -123,12 +170,13 @@ class ListingStore:
             INSERT INTO seen_listings (
                 platform, item_id, title, price_eur, url,
                 search_name, notified, deal_reason, first_seen_utc,
-                last_price_eur, last_checked_utc
+                last_price_eur, last_checked_utc, seller_name
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(platform, item_id) DO UPDATE SET
                 last_price_eur = COALESCE(excluded.last_price_eur, seen_listings.last_price_eur),
                 last_checked_utc = excluded.last_checked_utc,
+                seller_name = COALESCE(excluded.seller_name, seen_listings.seller_name),
                 notified = CASE WHEN excluded.notified = 1 THEN 1 ELSE seen_listings.notified END,
                 deal_reason = COALESCE(excluded.deal_reason, seen_listings.deal_reason)
             """,
@@ -144,6 +192,7 @@ class ListingStore:
                 now_utc,
                 listing.price_eur,
                 now_utc,
+                listing.seller_name,
             ),
         )
         self._conn.commit()
