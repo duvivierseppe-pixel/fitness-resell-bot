@@ -56,6 +56,7 @@
   "global_filters": {
     "exclude_commercial": true,
     "exclude_reserved": true,
+    "max_listing_age_days": 3,
     "allow_bidding": true,
     "allow_free": true,
     "allow_no_price": false,
