@@ -276,13 +276,13 @@ def format_deal_html(
             needs_trailer=needs_trailer,
         )
 
-    # ─── HEADER ───
+    # ─── HEADER (1 compact title block, no redundant search-name wall) ───
     lines = [
-        f"{emoji} <b>{gem_badge}{auction_badge}{free_badge}{drop_badge}{local_badge}[{html.escape(platform_name)}] {html.escape(_clip(listing.search_name, 60))}</b>",
+        f"{emoji} <b>{gem_badge}{auction_badge}{free_badge}{drop_badge}{local_badge}[{html.escape(platform_name)}]</b>",
         f"<b>{html.escape(_clip(listing.title, 100))}</b>",
     ]
 
-    # ─── HIGHLIGHT PRICE BANNER (Telegram shaded blockquote — instant visual pop!) ───
+    # ─── HIGHLIGHT PRICE BANNER (Telegram shaded blockquote) ───
     if listing.price_type == "AUCTION" and listing.highest_bid_eur is not None:
         buy_short = f"~{_fmt_eur(listing.price_eur or 0)} all-in"
     elif ai is not None and ai.effective_asking_price_eur is not None:
@@ -296,6 +296,13 @@ def format_deal_html(
 
     if ai is not None:
         resale_str = _fmt_eur(ai.estimated_resale_eur)
+        retail_str = _fmt_eur(ai.estimated_retail_eur)
+        retail_prefix = "" if ai.retail_price_source else "~"
+        retail_meta = (
+            f"{ai.percent_of_retail:g}% v/d nieuw ({retail_prefix}{retail_str})"
+            if ai.percent_of_retail is not None
+            else f"nieuw {retail_prefix}{retail_str}"
+        )
         banner_lines = [
             f"🔴 <b>INKOOP:</b> <code>{html.escape(buy_short)}</code>  ➜  🟢 <b>VERKOOP:</b> <code>~{html.escape(resale_str)}</code>"
         ]
@@ -303,48 +310,33 @@ def format_deal_html(
             if drive is not None:
                 fuel_eur = int(drive["fuel_eur"])
                 net_after_fuel = round(ai.estimated_profit_eur - fuel_eur)
-                profit_headline = f"💵 <b>NETTO WINST:</b> <code>+~{html.escape(_fmt_eur(net_after_fuel))}</code>"
-                profit_meta_parts: list[str] = []
-                if ai.percent_of_retail is not None:
-                    profit_meta_parts.append(f"{ai.percent_of_retail:g}% v/d nieuwprijs")
-                profit_meta_parts.append(f"na {_fmt_eur(fuel_eur)} benzine")
                 banner_lines.append(
-                    f"{profit_headline} <i>({html.escape(' • '.join(profit_meta_parts))})</i>"
+                    f"💵 <b>NETTO WINST:</b> <code>+~{html.escape(_fmt_eur(net_after_fuel))}</code> "
+                    f"<i>({html.escape(retail_meta)} • na {html.escape(_fmt_eur(fuel_eur))} benzine)</i>"
                 )
             else:
-                pct_part = (
-                    f" <i>({ai.percent_of_retail:g}% v/d nieuwprijs)</i>"
-                    if ai.percent_of_retail is not None
-                    else ""
-                )
                 banner_lines.append(
-                    f"💵 <b>WINST:</b> <code>+~{html.escape(_fmt_eur(ai.estimated_profit_eur))}</code>{pct_part}"
+                    f"💵 <b>WINST:</b> <code>+~{html.escape(_fmt_eur(ai.estimated_profit_eur))}</code> "
+                    f"<i>({html.escape(retail_meta)})</i>"
                 )
         lines.append("")
         lines.append("<blockquote>" + "\n".join(banner_lines) + "</blockquote>")
 
-    # ─── BLOCK 1: DEAL DETAILS ───
-    deal_lines: list[str] = []
+    # ─── COMPACT DEAL DETAILS ───
+    detail_lines: list[str] = []
     if listing.price_type == "AUCTION" and listing.highest_bid_eur is not None:
         bids_txt = (
             f" • {listing.auction_bids_count} bod(en)"
             if listing.auction_bids_count is not None
             else ""
         )
-        deal_lines.append(
-            f"🔨 <b>Huidig bod:</b> {html.escape(_fmt_eur(listing.highest_bid_eur))} "
+        detail_lines.append(
+            f"🔨 <b>Bod:</b> {html.escape(_fmt_eur(listing.highest_bid_eur))} "
             f"(~{html.escape(_fmt_eur(listing.price_eur or 0))} all-in incl. opgeld & BTW{html.escape(bids_txt)})"
         )
     elif ai is None:
-        deal_lines.append(f"🔴 <b>Inkoop:</b> <code>{html.escape(_format_price(match))}</code>")
-        deal_lines.append(f"🔥 <b>Deal:</b> {html.escape(_clip(match.reason, 140))}")
-    else:
-        retail_str = _fmt_eur(ai.estimated_retail_eur)
-        retail_prefix = "" if ai.retail_price_source else "~"
-        src_tag = f" ({ai.retail_price_source})" if ai.retail_price_source else ""
-        price_kind = PRICE_TYPE_LABELS.get(listing.price_type, listing.price_type)
-        deal_lines.append(
-            f"• <b>Nieuwprijs{html.escape(src_tag)}:</b> {retail_prefix}{html.escape(retail_str)} • <i>{html.escape(price_kind)}</i>"
+        detail_lines.append(
+            f"🔴 <b>Inkoop:</b> <code>{html.escape(_format_price(match))}</code> • {html.escape(_clip(match.reason, 110))}"
         )
 
     if (
@@ -356,34 +348,33 @@ def format_deal_html(
             ((listing.previous_price_eur - listing.price_eur) / listing.previous_price_eur)
             * 100.0
         )
-        deal_lines.append(
-            f"📉 <b>Prijsdaling:</b> {html.escape(_fmt_eur(listing.previous_price_eur))} "
+        detail_lines.append(
+            f"📉 <b>Gezakt:</b> {html.escape(_fmt_eur(listing.previous_price_eur))} "
             f"→ {html.escape(_fmt_eur(listing.price_eur))} (<b>-{drop_pct}%</b>)"
         )
 
     if ai is not None:
         if ai.price_note_nl:
-            deal_lines.append(f"⚠️ <b>Let op:</b> {html.escape(_clip(ai.price_note_nl, 90))}")
+            detail_lines.append(f"⚠️ {html.escape(_clip(ai.price_note_nl, 85))}")
         if (
             listing.price_type != "AUCTION"
             and listing.highest_bid_eur is not None
             and listing.highest_bid_eur > 0
         ):
-            deal_lines.append(
+            detail_lines.append(
                 f"🔨 <b>Hoogste bod nu:</b> {html.escape(_fmt_eur(listing.highest_bid_eur))}"
             )
 
+        market_bits: list[str] = []
         if (
             ai.market_comps_count
             and ai.market_comps_min_eur is not None
             and ai.market_comps_median_eur is not None
         ):
-            deal_lines.append(
-                f"📊 <b>Marktcheck ({ai.market_comps_count} online):</b> "
-                f"vanaf {html.escape(_fmt_eur(ai.market_comps_min_eur))} • "
-                f"mediaan {html.escape(_fmt_eur(ai.market_comps_median_eur))}"
+            market_bits.append(
+                f"📊 <b>Markt ({ai.market_comps_count}):</b> "
+                f"{html.escape(_fmt_eur(ai.market_comps_min_eur))}–{html.escape(_fmt_eur(ai.market_comps_median_eur))}"
             )
-
         anchor = (
             min(ai.estimated_resale_eur, ai.market_comps_median_eur)
             if ai.market_comps_median_eur is not None
@@ -391,71 +382,63 @@ def format_deal_html(
         )
         list_price = max(50, int(round((anchor * 1.12) / 25.0) * 25))
         fast_sell = max(50, int(round(anchor / 25.0) * 25))
-        deal_lines.append(
-            f"🏷️ <b>Doorverkooptip:</b> zet {html.escape(_fmt_eur(list_price))} "
-            f"→ snel weg rond {html.escape(_fmt_eur(fast_sell))}"
+        market_bits.append(
+            f"🏷️ <b>Zet:</b> {html.escape(_fmt_eur(list_price))} → {html.escape(_fmt_eur(fast_sell))}"
         )
+        detail_lines.append(" • ".join(market_bits))
+
         if ai.reasoning_nl:
-            deal_lines.append(f"💡 <i>{html.escape(_clip(ai.reasoning_nl, 135))}</i>")
+            detail_lines.append(f"💡 <i>{html.escape(_clip(ai.reasoning_nl, 115))}</i>")
 
-    if deal_lines:
-        lines.append("")
-        lines.extend(deal_lines)
-
-    # ─── OPTIONAL POKÉMON BLOCK ───
-    if ai is not None and (
-        ai.pokemon_authenticity
-        or (ai.pokemon_condition_grade and ai.pokemon_condition_grade != "UNKNOWN")
-        or ai.pokemon_card_prices
-    ):
-        poke_lines: list[str] = []
+        # Compact 1-line Pokémon check (only when relevant)
+        poke_bits: list[str] = []
         if ai.pokemon_authenticity:
-            auth_label = (
+            poke_bits.append(
                 "✅ Lijkt echt"
                 if ai.pokemon_authenticity == "likely_real"
-                else "⚠️ Controleer echtheid"
+                else "⚠️ Check echtheid"
             )
-            auth_note = (
-                f" — {_clip(ai.pokemon_authenticity_note_nl, 70)}"
-                if ai.pokemon_authenticity_note_nl
-                else ""
-            )
-            poke_lines.append(f"• <b>Echtheid:</b> {html.escape(auth_label + auth_note)}")
         if ai.pokemon_condition_grade and ai.pokemon_condition_grade != "UNKNOWN":
-            cond_note = (
-                f" ({_clip(ai.pokemon_condition_note_nl, 60)})"
-                if ai.pokemon_condition_note_nl
-                else ""
-            )
-            poke_lines.append(
-                f"• <b>Kaartstaat:</b> {html.escape(ai.pokemon_condition_grade + cond_note)}"
-            )
+            poke_bits.append(f"<b>{html.escape(ai.pokemon_condition_grade)}</b>")
         if ai.pokemon_card_prices:
             card_snippets = [
-                f"{_clip(c.card_name, 20)} #{c.card_number}: ~{_fmt_eur(c.cardmarket_trend_eur)}"
-                for c in ai.pokemon_card_prices[:3]
+                f"{_clip(c.card_name, 18)} #{c.card_number} ~{_fmt_eur(c.cardmarket_trend_eur)}"
+                for c in ai.pokemon_card_prices[:2]
             ]
             total_adj = sum(c.adjusted_eur for c in ai.pokemon_card_prices)
-            poke_lines.append(
-                f"• <b>Cardmarket (live):</b> {html.escape(' • '.join(card_snippets))} "
-                f"(~{html.escape(_fmt_eur(total_adj))} gecorr.)"
+            poke_bits.append(
+                f"Cardmarket (live): {html.escape(', '.join(card_snippets))} "
+                f"(~{html.escape(_fmt_eur(total_adj))})"
             )
-        lines.append("")
-        lines.append("🃏 <b>POKÉMON</b>")
-        lines.extend(poke_lines)
+        if poke_bits:
+            detail_lines.append("🃏 " + " • ".join(poke_bits))
 
-    # ─── BLOCK 2: OPHALEN & AUTO ───
-    trip_lines: list[str] = [f"• <b>Locatie:</b> {html.escape(location_str)}"]
+    if detail_lines:
+        lines.append("")
+        lines.extend(detail_lines)
+
+    # ─── COMPACT PICKUP, BMW X3 & FRESHNESS ───
+    footer_lines: list[str] = []
+    city_short = html.escape(_clip(listing.city, 30))
     if drive is not None:
         dur_str = _fmt_duration_nl(int(drive["round_trip_minutes"]))
         fuel_eur = int(drive["fuel_eur"])
         rt_km = int(drive["round_trip_km"])
+        home_icon = " 🏠" if listing.is_local else ""
         car_label = f"{car_name} H&T" if car_name else "H&T"
-        trip_lines.append(
-            f"• <b>{html.escape(car_label)}:</b> ~{html.escape(dur_str)} rijden "
-            f"({rt_km} km) • ~{html.escape(_fmt_eur(fuel_eur))} benzine"
+        footer_lines.append(
+            f"🚗 <b>{city_short}</b> ({listing.distance_from_home_km:g} km{home_icon}) • "
+            f"{html.escape(car_label)}: ~{html.escape(dur_str)} ({rt_km} km) • ~{html.escape(_fmt_eur(fuel_eur))} benzine"
         )
-    if fit_code or (cargo_kg is not None and cargo_kg >= 25.0):
+    else:
+        footer_lines.append(f"📍 <b>{html.escape(location_str)}</b>")
+
+    # Show Auto-check only when bulky/heavy (>=25 kg) or disassembly/trailer needed!
+    show_fit = (
+        fit_code in ("past_gedemonteerd", "aanhanger_nodig")
+        or (cargo_kg is not None and cargo_kg >= 25.0)
+    )
+    if show_fit:
         fit_labels = {
             "past_makkelijk": "✅ Past in X3",
             "past_gedemonteerd": "🔧 Past gedemonteerd in X3",
@@ -464,21 +447,15 @@ def format_deal_html(
         fit_txt = fit_labels.get(fit_code or "", "📦 Lading")
         kg_part = f" (~{cargo_kg:g} kg)" if cargo_kg is not None and cargo_kg >= 5 else ""
         note_part = (
-            f" — {_clip(ai.bmw_x3_fit_note_nl, 55)}"
+            f" — {_clip(ai.bmw_x3_fit_note_nl, 45)}"
             if ai is not None and ai.bmw_x3_fit_note_nl
             else ""
         )
-        trip_lines.append(f"• <b>Auto-check:</b> {html.escape(fit_txt + kg_part + note_part)}")
+        footer_lines.append(f"📦 {html.escape(fit_txt + kg_part + note_part)}")
 
-    lines.append("")
-    lines.append("🚗 <b>OPHALEN &amp; AUTO</b>")
-    lines.extend(trip_lines)
-
-    # ─── BLOCK 3: INFO ───
-    info_lines: list[str] = []
-    time_and_reach: list[str] = []
+    meta_bits: list[str] = []
     if listing.date_label:
-        time_and_reach.append(f"🕒 {html.escape(_clip(listing.date_label, 30))}")
+        meta_bits.append(f"🕒 {html.escape(_clip(listing.date_label, 28))}")
     if listing.view_count is not None or listing.favorited_count is not None:
         stat_bits: list[str] = []
         if listing.view_count is not None:
@@ -491,23 +468,15 @@ def format_deal_html(
             if listing.view_count is not None and listing.view_count <= 25
             else ""
         )
-        time_and_reach.append(" • ".join(stat_bits) + fresh_tag)
-    if time_and_reach:
-        info_lines.append("• " + " • ".join(time_and_reach))
-
-    cond_and_seller: list[str] = []
+        meta_bits.append(" • ".join(stat_bits) + fresh_tag)
     if listing.condition:
-        cond_and_seller.append(f"📦 {html.escape(_clip(listing.condition, 35))}")
-    if listing.seller_name and listing.seller_name != "Onbekend":
-        sid = f" (id: {listing.seller_id})" if listing.seller_id else ""
-        cond_and_seller.append(f"👤 {html.escape(_clip(listing.seller_name + sid, 45))}")
-    if cond_and_seller:
-        info_lines.append("• " + " • ".join(cond_and_seller))
+        meta_bits.append(html.escape(_clip(listing.condition, 25)))
+    if meta_bits:
+        footer_lines.append(" • ".join(meta_bits))
 
-    if info_lines:
+    if footer_lines:
         lines.append("")
-        lines.append("ℹ️ <b>INFO</b>")
-        lines.extend(info_lines)
+        lines.extend(footer_lines)
 
     return "\n".join(lines)
 
