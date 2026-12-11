@@ -361,8 +361,8 @@ class TestDealEvaluation(unittest.TestCase):
         msg = format_deal_html(DealMatch(listing=dropped, reason="test"), home_name="Tremelo")
         self.assertIn("PRIJSDALING", msg)
         self.assertIn("-40%", msg)
-        self.assertIn("12.4 km van Tremelo", msg)
-        self.assertIn("Piet (id: 12345)", msg)
+        self.assertIn("12.4 km", msg)
+        self.assertNotIn("id: 12345", msg)
 
     def test_free_only_rule_and_badge(self) -> None:
         free_item = make_listing(
@@ -423,8 +423,8 @@ class TestDealEvaluation(unittest.TestCase):
             home_name="Tremelo",
         )
         self.assertIn("☕", msg)
-        self.assertIn("Marktcheck (9 online)", msg)
-        self.assertIn("Doorverkooptip", msg)
+        self.assertIn("Markt (9)", msg)
+        self.assertIn("Zet:", msg)
         # Ensure HTML tags are always balanced and caption stays under Telegram's 1024-char limit
         self.assertLessEqual(len(msg), 1024)
         self.assertEqual(msg.count("<code>"), msg.count("</code>"))
