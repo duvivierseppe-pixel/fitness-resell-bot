@@ -52,6 +52,9 @@
       "countries": ["be", "nl"],
       "max_hours_until_close": 48,
       "fee_multiplier": 1.42
+    },
+    "tweakers": {
+      "enabled": true
     }
   },
   "global_filters": {
@@ -843,6 +846,46 @@
       "min_price_eur": 15,
       "max_price_eur": 1000,
       "allow_no_price": true
+    },
+    {
+      "name": "Tweakers V&A — Apple, Gaming, Audio, GPU & Tech",
+      "query": "tweakers",
+      "platforms": ["tweakers"],
+      "enabled": true,
+      "limit": 40,
+      "min_price_eur": 120,
+      "max_price_eur": 3000,
+      "allow_no_price": true,
+      "must_include_any": [
+        "macbook",
+        "ipad",
+        "iphone",
+        "imac",
+        "mac mini",
+        "mac studio",
+        "airpods max",
+        "playstation",
+        "ps5",
+        "nintendo",
+        "switch",
+        "steam deck",
+        "rog ally",
+        "sonos",
+        "garmin",
+        "dyson",
+        "sage",
+        "jura",
+        "rtx 4070",
+        "rtx 4080",
+        "rtx 4090",
+        "rtx 5070",
+        "rtx 5080",
+        "rtx 5090",
+        "oled",
+        "sony wh-1000",
+        "bose",
+        "herman miller"
+      ]
     }
   ]
 }
