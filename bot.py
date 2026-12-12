@@ -701,6 +701,7 @@ def run_bot(
                     exclude_item_id=listing.item_id,
                     min_price_eur=max(25.0, valuation.estimated_resale_eur * 0.25),
                     request_delay_seconds=request_delay,
+                    target_condition=listing.condition,
                 )
                 if comps is not None:
                     required_profit = (
@@ -710,14 +711,15 @@ def run_bot(
                     )
                     comp_median = float(comps["median_eur"])
                     eff_p = valuation.effective_asking_price_eur
-                    # Guardrail: reject if >= 3 live comps show market median is way below needed profit
+                    # Guardrail: reject if >= 3 strict comps show market median is way below needed profit
                     if (
                         int(comps["count"]) >= 3
                         and eff_p is not None
                         and (comp_median - eff_p) < (required_profit * 0.7)
                     ):
                         logging.info(
-                            "Marktcheck afgewezen: %s (prijs €%g vs live mediaan €%g op %d advertenties)",
+                            "Marktcheck afgewezen (%s): %s (prijs €%g vs live mediaan €%g op %d advertenties)",
+                            comps.get("price_basis", "asking"),
                             listing.title,
                             eff_p,
                             comp_median,
@@ -737,6 +739,14 @@ def run_bot(
                         market_comps_count=int(comps["count"]),
                         market_comps_min_eur=float(comps["min_eur"]),
                         market_comps_median_eur=comp_median,
+                        market_comps_max_eur=float(comps.get("max_eur") or comp_median),
+                        market_comps_basis=str(comps.get("price_basis") or "asking"),
+                        market_comps_sold_count=int(comps.get("sold_count") or 0),
+                        market_comps_sold_median_eur=(
+                            float(comps["sold_median_eur"])
+                            if comps.get("sold_median_eur") is not None
+                            else None
+                        ),
                     )
 
                 pct_txt = (
