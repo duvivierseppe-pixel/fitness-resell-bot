@@ -460,14 +460,138 @@ def enrich_listing_details(
     )
 
 
-def _single_platform_comp_prices(
+# Mutually exclusive variant / generation groups (never mix e.g. PM2 with PM5, or M1 with M3!)
+_VARIANT_CONFLICT_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("pm2", "pm3", "pm4", "pm5"),
+    ("model b", "model c", "model d", "model e"),
+    ("m1", "m2", "m3", "m4"),
+    ("v6", "v7", "v8", "v10", "v11", "v12", "v15"),
+    ("552", "552i", "1090", "1090i"),
+    ("ps4", "ps5"),
+    ("lite", "oled"),
+    ("express", "pro", "touch", "impress", "oracle"),
+    ("air", "pro"),
+    ("ebq", "feq", "rebq"),
+    ("digital", "disc"),
+)
+
+_CRITICAL_VARIANT_RE = re.compile(
+    r"\b(?:pm[2-5]|m[1-4]|v(?:6|7|8|10|11|12|15)|552i?|1090i?|ps[45]|"
+    r"oled|lite|pro|max|ultra|air|mini|plus|slim|touch|express|impress|oracle|"
+    r"feq|ebq|rebq|disc|digital|carbon|di2|ultegra|105|tiagra|dura-ace|"
+    r"rtx\s?\d{4}|(?:128|256|512)\s?gb|[124]\s?tb|body|18v|36v|40v)\b",
+    re.IGNORECASE,
+)
+
+_BROKEN_COMP_WORDS = (
+    "defect",
+    "kapot",
+    "onderdelen",
+    "voor onderdelen",
+    "stuk",
+    "werkt niet",
+    "doet het niet",
+    "barst",
+    "schade",
+    "lege doos",
+    "alleen doos",
+)
+
+_BODY_ONLY_HINTS = ("body only", "alleen body", "zonder accu", "losse body", "zonder batterij")
+
+
+def _normalize_condition_tier(condition: str | None) -> str | None:
+    c = (condition or "").strip().lower()
+    if not c:
+        return None
+    if "nieuw" in c and "als" not in c:
+        return "new"
+    if "als nieuw" in c or "zo goed" in c:
+        return "like_new"
+    if "gebruikt" in c:
+        return "used"
+    return None
+
+
+def extract_variant_tokens(text: str) -> set[str]:
+    """Extract normalized critical model/edition/generation tokens from a query or listing."""
+    low = (text or "").lower()
+    tokens: set[str] = set()
+    for m in _CRITICAL_VARIANT_RE.finditer(low):
+        tokens.add(re.sub(r"\s+", "", m.group(0)))
+    for phrase in ("model b", "model c", "model d", "model e"):
+        if re.search(rf"\b{re.escape(phrase)}\b", low):
+            tokens.add(phrase)
+    if any(h in low for h in _BODY_ONLY_HINTS):
+        tokens.add("body_only")
+    return tokens
+
+
+def _comp_matches_variant(
+    comp: Listing,
+    target_query: str,
+    target_variants: set[str],
+    allow_broken: bool = False,
+) -> bool:
+    """
+    Strictly verify that a comparable listing matches the target model & edition:
+    - Never compare broken/parts listings against working items
+    - Require every critical variant token (e.g. PM5, M3, OLED, Pro) to be present
+    - Reject conflicting generations/editions (e.g. PM2/PM3/PM4 when target is PM5)
+    - Require at least the primary brand/model words from target_query to appear
+    """
+    comp_text = f"{comp.title} {comp.description}".lower()
+
+    if not allow_broken and any(w in comp_text for w in _BROKEN_COMP_WORDS):
+        return False
+
+    comp_variants = extract_variant_tokens(comp_text)
+
+    # Every critical variant token in target MUST appear in comp (except soft body_only)
+    for tv in target_variants:
+        if tv == "body_only":
+            if "body_only" not in comp_variants:
+                return False
+        elif tv not in comp_variants:
+            return False
+
+    # Reject conflicting variants from the same mutually exclusive group
+    for group in _VARIANT_CONFLICT_GROUPS:
+        target_in_grp = [g for g in group if g in target_variants]
+        if target_in_grp:
+            for g in group:
+                if g not in target_in_grp and g in comp_variants:
+                    return False
+
+    # Also reject body-only comps when target is NOT body-only
+    if "body_only" not in target_variants and "body_only" in comp_variants:
+        return False
+
+    # Require core non-variant brand/product tokens (>=3 chars) from target_query to appear
+    core_tokens = [
+        t
+        for t in re.findall(r"[a-z0-9]+", target_query.lower())
+        if len(t) >= 3 and t not in target_variants and t not in ("model", "set", "met", "voor")
+    ]
+    if core_tokens:
+        matched_core = sum(1 for t in core_tokens if t in comp_text)
+        needed = len(core_tokens) if len(core_tokens) <= 2 else max(2, len(core_tokens) - 1)
+        if matched_core < needed:
+            return False
+
+    return True
+
+
+def _single_platform_comp_listings(
     platform: str,
     query: str,
     exclude_item_id: str,
     min_price_eur: float,
     limit: int,
     request_delay_seconds: float,
-) -> list[float]:
+    target_query: str,
+    target_variants: set[str],
+) -> list[Listing]:
     comps = fetch_listings(
         platform=platform,
         query=query,
@@ -476,14 +600,125 @@ def _single_platform_comp_prices(
         request_delay_seconds=request_delay_seconds,
     )
     return [
-        l.price_eur
+        l
         for l in comps
         if l.item_id != exclude_item_id
         and not l.is_commercial
-        and not l.is_reserved
         and l.price_eur is not None
         and l.price_eur >= min_price_eur
+        and _comp_matches_variant(l, target_query, target_variants)
     ]
+
+
+def _summarize_prices(prices: list[float]) -> tuple[float, float, float]:
+    ordered = sorted(prices)
+    trimmed = ordered[1:-1] if len(ordered) >= 5 else ordered
+    mid = len(trimmed) // 2
+    if len(trimmed) % 2 == 1:
+        median_val = trimmed[mid]
+    else:
+        median_val = (trimmed[mid - 1] + trimmed[mid]) / 2.0
+    return (
+        round(float(trimmed[0]), 0),
+        round(float(median_val), 0),
+        round(float(trimmed[-1]), 0),
+    )
+
+
+def summarize_market_comps(
+    comp_listings: list[Listing],
+    target_condition: str | None = None,
+) -> dict[str, Any] | None:
+    """
+    Build a strict market summary from filtered comparable listings:
+    - Prefers realized/reserved sales (is_reserved=True) of the same edition & condition
+    - Falls back to active asking prices with a clear min-max bandbreedte
+    """
+    if not comp_listings:
+        return None
+
+    # Deduplicate by unique_key
+    unique_map: dict[str, Listing] = {}
+    for l in comp_listings:
+        if l.price_eur is not None:
+            unique_map[l.unique_key] = l
+    deduped = list(unique_map.values())
+    if not deduped:
+        return None
+
+    target_tier = _normalize_condition_tier(target_condition)
+
+    def _pick_condition_subset(items: list[Listing]) -> tuple[list[Listing], bool]:
+        if target_tier is None:
+            return items, False
+        same_cond = [
+            l for l in items if _normalize_condition_tier(l.condition) == target_tier
+        ]
+        if len(same_cond) >= 2:
+            return same_cond, True
+        return items, False
+
+    reserved_all = [l for l in deduped if l.is_reserved]
+    asking_all = [l for l in deduped if not l.is_reserved]
+
+    reserved_use, res_cond_matched = _pick_condition_subset(reserved_all)
+    asking_use, ask_cond_matched = _pick_condition_subset(asking_all)
+
+    # Prefer realized/reserved sales when we have >= 2 matching reserved comps!
+    if len(reserved_use) >= 2:
+        sold_prices = [float(l.price_eur) for l in reserved_use if l.price_eur is not None]
+        lo, med, hi = _summarize_prices(sold_prices)
+        return {
+            "price_basis": "sold",
+            "count": len(sold_prices),
+            "min_eur": lo,
+            "median_eur": med,
+            "max_eur": hi,
+            "sold_count": len(sold_prices),
+            "sold_median_eur": med,
+            "condition_matched": res_cond_matched,
+        }
+
+    # Otherwise use active asking prices and clearly return min-max bandbreedte
+    if len(asking_use) < 2:
+        # If 1 reserved + 1 asking exist, combine as asking bandbreedte with sold hint
+        if len(deduped) >= 2:
+            all_prices = [float(l.price_eur) for l in deduped if l.price_eur is not None]
+            lo, med, hi = _summarize_prices(all_prices)
+            sold_med = (
+                round(float(reserved_use[0].price_eur), 0)
+                if len(reserved_use) == 1 and reserved_use[0].price_eur is not None
+                else None
+            )
+            return {
+                "price_basis": "asking",
+                "count": len(all_prices),
+                "min_eur": lo,
+                "median_eur": med,
+                "max_eur": hi,
+                "sold_count": len(reserved_use),
+                "sold_median_eur": sold_med,
+                "condition_matched": False,
+            }
+        return None
+
+    ask_prices = [float(l.price_eur) for l in asking_use if l.price_eur is not None]
+    lo, med, hi = _summarize_prices(ask_prices)
+    sold_med = (
+        round(float(reserved_use[0].price_eur), 0)
+        if len(reserved_use) == 1 and reserved_use[0].price_eur is not None
+        else None
+    )
+    return {
+        "price_basis": "asking",
+        "count": len(ask_prices),
+        "min_eur": lo,
+        "median_eur": med,
+        "max_eur": hi,
+        "sold_count": len(reserved_use),
+        "sold_median_eur": sold_med,
+        "condition_matched": ask_cond_matched,
+    }
 
 
 def fetch_market_comps(
@@ -493,61 +728,87 @@ def fetch_market_comps(
     min_price_eur: float = 25.0,
     limit: int = 20,
     request_delay_seconds: float = 0.3,
-) -> dict[str, float | int] | None:
+    target_condition: str | None = None,
+) -> dict[str, Any] | None:
     """
-    Query live listings for comparable asking prices, with cross-platform (2dehands + Marktplaats)
-    and slightly broadened query fallback when exact query has < 3 matches.
+    Query live listings for strict model/edition comparable prices (preferring realized/reserved
+    sales of the same variant & condition, and showing a bandbreedte when only asking prices exist).
+    Never broadens by dropping critical model/edition tokens like PM5, M3, OLED, Pro, etc.
     """
     q = model_query.strip()
     if len(q) < 3:
         return None
 
+    target_variants = extract_variant_tokens(q)
     other = "marktplaats" if platform == "2dehands" else "2dehands"
-    prices = _single_platform_comp_prices(
-        platform, q, exclude_item_id, min_price_eur, limit, request_delay_seconds
+
+    matched = _single_platform_comp_listings(
+        platform,
+        q,
+        exclude_item_id,
+        min_price_eur,
+        limit,
+        request_delay_seconds,
+        target_query=q,
+        target_variants=target_variants,
     )
 
-    # Cross-platform fallback if primary platform has fewer than 3 comps
-    if len(prices) < 3:
-        prices.extend(
-            _single_platform_comp_prices(
-                other, q, exclude_item_id, min_price_eur, limit, request_delay_seconds
+    # Cross-platform check with the EXACT same strict variant query if < 3 matches
+    if len(matched) < 3:
+        matched.extend(
+            _single_platform_comp_listings(
+                other,
+                q,
+                exclude_item_id,
+                min_price_eur,
+                limit,
+                request_delay_seconds,
+                target_query=q,
+                target_variants=target_variants,
             )
         )
 
-    # Broaden query (drop last token, e.g. specific model code) if still < 3 comps
+    # Careful broadening ONLY if we can drop a NON-critical filler word while keeping ALL critical variant tokens!
     words = q.split()
-    if len(prices) < 3 and len(words) >= 3:
-        broader = " ".join(words[:-1])
-        prices.extend(
-            _single_platform_comp_prices(
-                platform, broader, exclude_item_id, min_price_eur, limit, request_delay_seconds
-            )
-        )
-        if len(prices) < 3:
-            prices.extend(
-                _single_platform_comp_prices(
-                    other, broader, exclude_item_id, min_price_eur, limit, request_delay_seconds
+    if len(matched) < 3 and len(words) >= 3:
+        non_critical_indices = [
+            i
+            for i, w in enumerate(words)
+            if i > 0
+            and not _CRITICAL_VARIANT_RE.fullmatch(w.lower())
+            and w.lower() not in ("model", "b", "c", "d", "e")
+        ]
+        if non_critical_indices:
+            drop_i = non_critical_indices[-1]
+            broader = " ".join(w for i, w in enumerate(words) if i != drop_i)
+            if broader and broader.lower() != q.lower():
+                matched.extend(
+                    _single_platform_comp_listings(
+                        platform,
+                        broader,
+                        exclude_item_id,
+                        min_price_eur,
+                        limit,
+                        request_delay_seconds,
+                        target_query=q,
+                        target_variants=target_variants,
+                    )
                 )
-            )
+                if len(matched) < 3:
+                    matched.extend(
+                        _single_platform_comp_listings(
+                            other,
+                            broader,
+                            exclude_item_id,
+                            min_price_eur,
+                            limit,
+                            request_delay_seconds,
+                            target_query=q,
+                            target_variants=target_variants,
+                        )
+                    )
 
-    if len(prices) < 2:
-        return None
-
-    prices.sort()
-    # Trim extreme lowest/highest outlier when >= 5 comps for a clean market signal
-    trimmed = prices[1:-1] if len(prices) >= 5 else prices
-    mid = len(trimmed) // 2
-    if len(trimmed) % 2 == 1:
-        median_val = trimmed[mid]
-    else:
-        median_val = (trimmed[mid - 1] + trimmed[mid]) / 2.0
-
-    return {
-        "count": len(prices),
-        "min_eur": round(float(trimmed[0]), 0),
-        "median_eur": round(float(median_val), 0),
-    }
+    return summarize_market_comps(matched, target_condition=target_condition)
 
 
 _ACCESSORY_WORDS = (
