@@ -147,6 +147,100 @@ def _build_valuator(config: dict[str, Any]) -> GeminiValuator | None:
     return valuator
 
 
+_GENERIC_QUERIES = {"", "fitness", "homegym", "gewichten", "tweakers"}
+
+
+def _rule_allows_platform(
+    rule: dict[str, Any], platform: str, platforms_cfg: dict[str, Any]
+) -> bool:
+    allowed = rule.get("platforms")
+    if allowed:
+        if platform in ("vavato", "troostwijk"):
+            return "auctions" in allowed
+        return platform in allowed
+    return platform in ("marktplaats", "2dehands") and bool(
+        (platforms_cfg.get(platform) or {}).get("enabled", False)
+    )
+
+
+def _rule_matches_listing_text(rule: dict[str, Any], listing: Listing) -> bool:
+    """Check if an extra search rule's query or must_include_any matches the listing text."""
+    if rule.get("free_only", False):
+        return False
+    full_text = f"{listing.title} {listing.description}".lower()
+    must_any = [
+        str(k).strip().lower()
+        for k in (rule.get("must_include_any") or [])
+        if str(k).strip()
+    ]
+    if must_any and any(kw in full_text for kw in must_any):
+        return True
+    query = str(rule.get("query") or "").strip().lower()
+    if query:
+        tokens = [t for t in query.split() if len(t) >= 2]
+        if tokens and all(tok in full_text for tok in tokens):
+            return True
+    return False
+
+
+def _rule_specificity_key(rule: dict[str, Any], match: DealMatch) -> tuple[int, int, int]:
+    """Higher tuple = more specific/preferred search rule when multiple rules match."""
+    query = str(rule.get("query") or "").strip().lower()
+    has_must = 1 if rule.get("must_include_any") else 0
+    is_specific_query = 1 if query not in _GENERIC_QUERIES else 0
+    has_kg = 1 if match.detected_kg is not None else 0
+    return (has_must, is_specific_query, has_kg)
+
+
+def evaluate_against_all_rules(
+    fetched_pairs: list[tuple[Listing, dict[str, Any]]],
+    all_enabled_rules: list[dict[str, Any]],
+    global_filters: dict[str, Any],
+    platforms_cfg: dict[str, Any],
+) -> tuple[Listing, dict[str, Any], DealMatch] | None:
+    """
+    Evaluate a unique listing against ALL search rules that fetched it PLUS any other
+    compatible search rules matching its title/description, returning the best match.
+    """
+    if not fetched_pairs:
+        return None
+
+    base_listing = fetched_pairs[0][0]
+    candidate_rules: list[tuple[Listing, dict[str, Any]]] = []
+    seen_rule_ids: set[int] = set()
+
+    for lst, rule in fetched_pairs:
+        rid = id(rule)
+        if rid not in seen_rule_ids:
+            seen_rule_ids.add(rid)
+            candidate_rules.append((lst, rule))
+
+    for rule in all_enabled_rules:
+        rid = id(rule)
+        if rid in seen_rule_ids:
+            continue
+        if not _rule_allows_platform(rule, base_listing.platform, platforms_cfg):
+            continue
+        if not _rule_matches_listing_text(rule, base_listing):
+            continue
+        rule_name = str(rule.get("name") or rule.get("query") or base_listing.search_name)
+        seen_rule_ids.add(rid)
+        candidate_rules.append((replace(base_listing, search_name=rule_name), rule))
+
+    matches: list[tuple[tuple[int, int, int], Listing, dict[str, Any], DealMatch]] = []
+    for cand_listing, rule in candidate_rules:
+        match = evaluate_listing(cand_listing, rule, global_filters)
+        if match is not None:
+            matches.append((_rule_specificity_key(rule, match), cand_listing, rule, match))
+
+    if not matches:
+        return None
+
+    matches.sort(key=lambda item: item[0], reverse=True)
+    _, win_listing, win_rule, win_match = matches[0]
+    return win_listing, win_rule, win_match
+
+
 def candidate_priority_key(listing: Listing) -> tuple[int, int, int, float]:
     """
     Sort candidates so the highest-opportunity deals go to Gemini AI first:
@@ -217,15 +311,20 @@ def run_bot(
     total_ai_checked = 0
     total_deals = 0
     total_sent = 0
-    seen_in_run: set[str] = set()
+    enabled_searches = [r for r in searches if r.get("enabled", True)]
+    rules_by_name: dict[str, dict[str, Any]] = {
+        str(r.get("name") or r.get("query") or "Zoekopdracht"): r
+        for r in enabled_searches
+    }
+    fetched_by_key: dict[str, list[tuple[Listing, dict[str, Any]]]] = {}
+    status_by_key: dict[str, tuple[str, float | None]] = {}
+    skipped_keys: set[str] = set()
     pending_candidates: list[tuple[Listing, dict[str, Any], DealMatch]] = []
 
     with ListingStore(db_path) as store:
-        # Phase 1: Fetch all searches across all platforms & pre-filter fast
-        for search_rule in searches:
-            if not search_rule.get("enabled", True):
-                continue
-
+        # Phase 1A: Fetch all searches and collect EVERY (listing, search_rule) pair per unique_key
+        # without marking seen prematurely after the first rule!
+        for search_rule in enabled_searches:
             search_name = str(
                 search_rule.get("name") or search_rule.get("query") or "Zoekopdracht"
             )
@@ -292,30 +391,38 @@ def run_bot(
                 total_fetched += len(listings)
 
                 for listing in listings:
-                    if listing.unique_key in seen_in_run:
+                    ukey = listing.unique_key
+                    if ukey in skipped_keys:
                         continue
 
-                    status, prev_price = store.check_status(
-                        listing.platform,
-                        listing.item_id,
-                        listing.price_eur,
-                        min_drop_pct=min_price_drop_pct,
-                    )
-                    if status == "seen":
-                        continue
+                    if ukey not in status_by_key:
+                        status, prev_price = store.check_status(
+                            listing.platform,
+                            listing.item_id,
+                            listing.price_eur,
+                            min_drop_pct=min_price_drop_pct,
+                        )
+                        if status == "seen":
+                            skipped_keys.add(ukey)
+                            continue
 
-                    if status == "new" and store.was_notified_duplicate(
-                        listing.title,
-                        listing.seller_name,
-                        listing.price_eur,
-                        min_drop_pct=min_price_drop_pct,
-                    ):
-                        seen_in_run.add(listing.unique_key)
-                        if not dry_run:
-                            store.mark_seen(
-                                listing, notified=False, deal_reason="duplicate_repost"
-                            )
-                        continue
+                        if status == "new" and store.was_notified_duplicate(
+                            listing.title,
+                            listing.seller_name,
+                            listing.price_eur,
+                            min_drop_pct=min_price_drop_pct,
+                        ):
+                            skipped_keys.add(ukey)
+                            if not dry_run:
+                                store.mark_seen(
+                                    listing, notified=False, deal_reason="duplicate_repost"
+                                )
+                                store.remove_from_queue(listing.platform, listing.item_id)
+                            continue
+
+                        status_by_key[ukey] = (status, prev_price)
+                    else:
+                        status, prev_price = status_by_key[ukey]
 
                     # Tag distance from home location (e.g. Tremelo) for local €100 profit rule
                     if (
@@ -338,37 +445,105 @@ def run_bot(
 
                     if status == "price_drop" and prev_price is not None:
                         listing = replace(listing, previous_price_eur=prev_price)
-                        total_price_drops += 1
-                    else:
-                        total_new += 1
-                        if listing.is_local:
-                            total_local_new += 1
 
-                    seen_in_run.add(listing.unique_key)
+                    fetched_by_key.setdefault(ukey, []).append((listing, search_rule))
 
-                    if seed_only:
-                        store.mark_seen(listing, notified=False, deal_reason="seed")
-                        continue
+        # Phase 1B: Evaluate each unique listing against ALL matching search rules!
+        # Only mark as seen if NO rule matches at all.
+        for ukey, pairs in fetched_by_key.items():
+            base_listing = pairs[0][0]
+            status, _ = status_by_key[ukey]
+            if status == "price_drop":
+                total_price_drops += 1
+            else:
+                total_new += 1
+                if base_listing.is_local:
+                    total_local_new += 1
 
-                    match = evaluate_listing(listing, search_rule, global_filters)
-                    if match is None:
-                        if not dry_run:
-                            store.mark_seen(listing, notified=False)
-                        continue
+            if seed_only:
+                store.mark_seen(base_listing, notified=False, deal_reason="seed")
+                store.remove_from_queue(base_listing.platform, base_listing.item_id)
+                continue
 
-                    total_candidates += 1
-                    pending_candidates.append((listing, search_rule, match))
+            best = evaluate_against_all_rules(
+                fetched_pairs=pairs,
+                all_enabled_rules=enabled_searches,
+                global_filters=global_filters,
+                platforms_cfg=platforms_cfg,
+            )
+            if best is None:
+                if not dry_run:
+                    store.mark_seen(base_listing, notified=False)
+                    store.remove_from_queue(base_listing.platform, base_listing.item_id)
+                continue
 
-        # Phase 2: Prioritize freshest & closest local candidates first for AI valuation!
+            total_candidates += 1
+            pending_candidates.append(best)
+
+        # Phase 2A: Merge persisted overflow candidates from previous runs' queue
+        if not seed_only:
+            queued_items = store.load_queued_candidates()
+            queued_loaded = 0
+            for q_listing, q_search_name, q_reason, q_kg, q_ppkg in queued_items:
+                if q_listing.unique_key in fetched_by_key or q_listing.unique_key in skipped_keys:
+                    continue
+                q_status, _ = store.check_status(
+                    q_listing.platform,
+                    q_listing.item_id,
+                    q_listing.price_eur,
+                    min_drop_pct=min_price_drop_pct,
+                )
+                if q_status == "seen":
+                    if not dry_run:
+                        store.remove_from_queue(q_listing.platform, q_listing.item_id)
+                    continue
+                q_rule = rules_by_name.get(q_search_name, {})
+                q_match = DealMatch(
+                    listing=q_listing,
+                    reason=q_reason or "Uit wachtrij",
+                    detected_kg=q_kg,
+                    price_per_kg=q_ppkg,
+                )
+                pending_candidates.append((q_listing, q_rule, q_match))
+                queued_loaded += 1
+            if queued_loaded > 0:
+                logging.info(
+                    "Wachtrij: %d eerder uitgestelde kandidaten geladen voor beoordeling.",
+                    queued_loaded,
+                )
+
+        # Phase 2B: Prioritize freshest & closest local candidates first for AI valuation!
         pending_candidates.sort(key=lambda item: candidate_priority_key(item[0]))
 
-        for listing, search_rule, match in pending_candidates:
+        def _enqueue_remaining(start_idx: int) -> int:
+            if dry_run:
+                return 0
+            saved = 0
+            for rem_listing, rem_rule, rem_match in pending_candidates[start_idx:]:
+                rem_name = str(
+                    rem_rule.get("name")
+                    or rem_rule.get("query")
+                    or rem_listing.search_name
+                )
+                store.enqueue_candidate(
+                    rem_listing,
+                    search_name=rem_name,
+                    match_reason=rem_match.reason,
+                    detected_kg=rem_match.detected_kg,
+                    price_per_kg=rem_match.price_per_kg,
+                )
+                saved += 1
+            return saved
+
+        for idx, (listing, search_rule, match) in enumerate(pending_candidates):
             # Run Gemini AI retail-price & profit valuation when enabled
             if valuator is not None:
                 if total_ai_checked >= max_ai_calls:
+                    queued_now = _enqueue_remaining(idx)
                     logging.info(
-                        "Limiet max_ai_calls_per_run (%d) bereikt; overige kandidaten blijven voor volgende run.",
+                        "Limiet max_ai_calls_per_run (%d) bereikt; %d overige kandidaten opgeslagen in wachtrij voor volgende run.",
                         max_ai_calls,
+                        queued_now,
                     )
                     break
 
@@ -384,6 +559,7 @@ def run_bot(
                 if global_filters.get("exclude_reserved", True) and listing.is_reserved:
                     if not dry_run:
                         store.mark_seen(listing, notified=False, deal_reason="reserved")
+                        store.remove_from_queue(listing.platform, listing.item_id)
                     continue
 
                 # Re-check exact age after enrichment (catches bumped old ads that faked "Vandaag")
@@ -399,6 +575,7 @@ def run_bot(
                     if exact_age is not None and exact_age > int(max_age_days):
                         if not dry_run:
                             store.mark_seen(listing, notified=False, deal_reason="bumped_too_old")
+                            store.remove_from_queue(listing.platform, listing.item_id)
                         continue
 
                 try:
@@ -417,9 +594,21 @@ def run_bot(
                     )
                 except TransientAIError as exc:
                     logging.warning(
-                        "Tijdelijke AI-fout (%s) — advertentie blijft staan voor volgende run.",
+                        "Tijdelijke AI-fout (%s) — advertentie opgeslagen in wachtrij voor volgende run.",
                         exc,
                     )
+                    if not dry_run:
+                        store.enqueue_candidate(
+                            listing,
+                            search_name=str(
+                                search_rule.get("name")
+                                or search_rule.get("query")
+                                or listing.search_name
+                            ),
+                            match_reason=match.reason,
+                            detected_kg=match.detected_kg,
+                            price_per_kg=match.price_per_kg,
+                        )
                     continue
                 if valuation is None:
                     logging.debug(
@@ -431,6 +620,7 @@ def run_bot(
                         store.mark_seen(
                             listing, notified=False, deal_reason="ai_rejected"
                         )
+                        store.remove_from_queue(listing.platform, listing.item_id)
                     continue
 
                 # If listing was marked FREE, but regex or Gemini found a real price in description,
@@ -490,6 +680,7 @@ def run_bot(
                                     notified=False,
                                     deal_reason="coolblue_retail_rejected",
                                 )
+                                store.remove_from_queue(listing.platform, listing.item_id)
                             continue
                         valuation = replace(
                             valuation,
@@ -538,6 +729,7 @@ def run_bot(
                                 notified=False,
                                 deal_reason="market_comp_rejected",
                             )
+                            store.remove_from_queue(listing.platform, listing.item_id)
                         continue
 
                     valuation = replace(
@@ -566,9 +758,11 @@ def run_bot(
                 continue
 
             if total_sent >= max_alerts_per_run:
+                queued_now = _enqueue_remaining(idx)
                 logging.warning(
-                    "Limiet max_alerts_per_run (%d) bereikt; overige deals blijven voor de volgende run.",
+                    "Limiet max_alerts_per_run (%d) bereikt; %d overige deals opgeslagen in wachtrij voor volgende run.",
                     max_alerts_per_run,
+                    queued_now,
                 )
                 break
 
@@ -576,15 +770,27 @@ def run_bot(
             if ok:
                 total_sent += 1
                 store.mark_seen(listing, notified=True, deal_reason=match.reason)
+                store.remove_from_queue(listing.platform, listing.item_id)
                 time.sleep(0.5)
             else:
                 logging.warning(
-                    "Melding versturen mislukt voor %s; wordt volgende keer opnieuw geprobeerd.",
+                    "Melding versturen mislukt voor %s; opgeslagen in wachtrij voor volgende run.",
                     listing.url,
+                )
+                store.enqueue_candidate(
+                    listing,
+                    search_name=str(
+                        search_rule.get("name")
+                        or search_rule.get("query")
+                        or listing.search_name
+                    ),
+                    match_reason=match.reason,
+                    detected_kg=match.detected_kg,
+                    price_per_kg=match.price_per_kg,
                 )
 
         logging.info(
-            "Klaar | Opgehaald: %d | Nieuw: %d (lokaal: %d) | Prijsdalingen: %d | Kandidaten: %d | AI-gecheckt: %d | Topdeals: %d | Verstuurd: %d | DB: %d",
+            "Klaar | Opgehaald: %d | Nieuw: %d (lokaal: %d) | Prijsdalingen: %d | Kandidaten: %d | AI-gecheckt: %d | Topdeals: %d | Verstuurd: %d | Wachtrij: %d | DB: %d",
             total_fetched,
             total_new,
             total_local_new,
@@ -593,6 +799,7 @@ def run_bot(
             total_ai_checked,
             total_deals,
             total_sent,
+            store.count_queued(),
             store.count_seen(),
         )
 
