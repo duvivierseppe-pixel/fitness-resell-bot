@@ -371,10 +371,28 @@ def format_deal_html(
             and ai.market_comps_min_eur is not None
             and ai.market_comps_median_eur is not None
         ):
-            market_bits.append(
-                f"📊 <b>Markt ({ai.market_comps_count}):</b> "
-                f"{html.escape(_fmt_eur(ai.market_comps_min_eur))}–{html.escape(_fmt_eur(ai.market_comps_median_eur))}"
+            hi_eur = (
+                ai.market_comps_max_eur
+                if ai.market_comps_max_eur is not None
+                else ai.market_comps_median_eur
             )
+            if ai.market_comps_basis == "sold":
+                market_bits.append(
+                    f"📊 <b>Verkocht/geres. ({ai.market_comps_count}):</b> "
+                    f"~{html.escape(_fmt_eur(ai.market_comps_median_eur))} "
+                    f"({html.escape(_fmt_eur(ai.market_comps_min_eur))}–{html.escape(_fmt_eur(hi_eur))})"
+                )
+            else:
+                sold_hint = (
+                    f" (1 geres. {html.escape(_fmt_eur(ai.market_comps_sold_median_eur))})"
+                    if ai.market_comps_sold_count == 1
+                    and ai.market_comps_sold_median_eur is not None
+                    else ""
+                )
+                market_bits.append(
+                    f"📊 <b>Vraagprijzen ({ai.market_comps_count}):</b> "
+                    f"{html.escape(_fmt_eur(ai.market_comps_min_eur))}–{html.escape(_fmt_eur(hi_eur))}{sold_hint}"
+                )
         anchor = (
             min(ai.estimated_resale_eur, ai.market_comps_median_eur)
             if ai.market_comps_median_eur is not None
@@ -389,6 +407,12 @@ def format_deal_html(
 
         if ai.reasoning_nl:
             detail_lines.append(f"💡 <i>{html.escape(_clip(ai.reasoning_nl, 115))}</i>")
+
+        if ai.is_hidden_gem and ai.buyer_question_nl:
+            q_txt = _clip(ai.buyer_question_nl.strip().strip('"').strip("'"), 75)
+            if q_txt and not q_txt.endswith("?"):
+                q_txt += "?"
+            detail_lines.append(f'❓ <b>Koopvraag:</b> "{html.escape(q_txt)}"')
 
         # Compact 1-line Pokémon check (only when relevant)
         poke_bits: list[str] = []
