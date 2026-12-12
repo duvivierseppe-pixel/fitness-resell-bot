@@ -423,7 +423,7 @@ class TestDealEvaluation(unittest.TestCase):
             home_name="Tremelo",
         )
         self.assertIn("☕", msg)
-        self.assertIn("Markt (9)", msg)
+        self.assertIn("Vraagprijzen (9)", msg)
         self.assertIn("Zet:", msg)
         # Ensure HTML tags are always balanced and caption stays under Telegram's 1024-char limit
         self.assertLessEqual(len(msg), 1024)
@@ -1134,6 +1134,145 @@ class TestDealEvaluation(unittest.TestCase):
             with ListingStore(db) as store:
                 self.assertEqual(store.count_queued(), 0)
                 self.assertTrue(store.is_seen("marktplaats", "q-far-2"))
+
+    def test_strict_market_comps_variant_sold_vs_asking_and_buyer_question(self) -> None:
+        from unittest.mock import patch
+        import scraper as scraper_mod
+        from scraper import (
+            _comp_matches_variant,
+            extract_variant_tokens,
+            fetch_market_comps,
+            summarize_market_comps,
+        )
+
+        # 1. Variant strictness: PM5 must NEVER match PM2/PM3/PM4 or broken items
+        q = "Concept2 Model D PM5"
+        variants = extract_variant_tokens(q)
+        self.assertIn("pm5", variants)
+        self.assertIn("model d", variants)
+
+        pm5_good = make_listing(item_id="c1", title="Concept2 Model D PM5 roeitrainer", price_eur=750.0)
+        pm2_old = make_listing(item_id="c2", title="Concept2 Model D PM2 roeitrainer", price_eur=300.0)
+        pm3_old = make_listing(item_id="c3", title="Concept2 Model D met PM3", price_eur=400.0)
+        pm5_broken = make_listing(
+            item_id="c4", title="Concept2 Model D PM5 defect ketting stuk", price_eur=250.0
+        )
+        self.assertTrue(_comp_matches_variant(pm5_good, q, variants))
+        self.assertFalse(_comp_matches_variant(pm2_old, q, variants))
+        self.assertFalse(_comp_matches_variant(pm3_old, q, variants))
+        self.assertFalse(_comp_matches_variant(pm5_broken, q, variants))
+
+        # MacBook Pro M3 must NEVER match M1 or Air
+        mb_q = "MacBook Pro M3"
+        mb_v = extract_variant_tokens(mb_q)
+        self.assertTrue(
+            _comp_matches_variant(make_listing(title="Apple MacBook Pro M3 14 inch"), mb_q, mb_v)
+        )
+        self.assertFalse(
+            _comp_matches_variant(make_listing(title="Apple MacBook Pro M1 14 inch"), mb_q, mb_v)
+        )
+        self.assertFalse(
+            _comp_matches_variant(make_listing(title="Apple MacBook Air M3"), mb_q, mb_v)
+        )
+
+        # fetch_market_comps must NEVER broaden by dropping PM5!
+        queried_terms: list[str] = []
+
+        def fake_fetch(platform, query, **_kwargs):
+            queried_terms.append(query)
+            return [pm5_good, pm2_old, pm3_old]
+
+        with patch.object(scraper_mod, "fetch_listings", side_effect=fake_fetch):
+            res = fetch_market_comps("2dehands", "Concept2 Model D PM5", request_delay_seconds=0)
+        self.assertTrue(all("pm5" in t.lower() for t in queried_terms))
+        # Only 1 unique PM5 comp -> returns None instead of polluting with PM2/PM3!
+        self.assertIsNone(res)
+
+        # 2. Realized/reserved sales preferred over asking prices + same condition tier preferred
+        sold_1 = make_listing(
+            item_id="s1", title="Concept2 Model D PM5", price_eur=700.0, is_reserved=True, condition="Zo goed als nieuw"
+        )
+        sold_2 = make_listing(
+            item_id="s2", title="Concept2 Model D PM5", price_eur=760.0, is_reserved=True, condition="Zo goed als nieuw"
+        )
+        sold_used = make_listing(
+            item_id="s3", title="Concept2 Model D PM5", price_eur=550.0, is_reserved=True, condition="Gebruikt"
+        )
+        ask_1 = make_listing(item_id="a1", title="Concept2 Model D PM5", price_eur=850.0, is_reserved=False)
+        ask_2 = make_listing(item_id="a2", title="Concept2 Model D PM5", price_eur=950.0, is_reserved=False)
+
+        sold_summary = summarize_market_comps(
+            [sold_1, sold_2, sold_used, ask_1, ask_2], target_condition="Zo goed als nieuw"
+        )
+        assert sold_summary is not None
+        self.assertEqual(sold_summary["price_basis"], "sold")
+        self.assertEqual(sold_summary["count"], 2)
+        self.assertEqual(sold_summary["min_eur"], 700.0)
+        self.assertEqual(sold_summary["max_eur"], 760.0)
+        self.assertTrue(sold_summary["condition_matched"])
+
+        # When only asking prices exist -> price_basis='asking' with full min-max bandbreedte
+        ask_summary = summarize_market_comps([ask_1, ask_2], target_condition="Gebruikt")
+        assert ask_summary is not None
+        self.assertEqual(ask_summary["price_basis"], "asking")
+        self.assertEqual(ask_summary["min_eur"], 850.0)
+        self.assertEqual(ask_summary["max_eur"], 950.0)
+
+        # 3. Vage kans displays ONE concrete buyer question in Telegram card & offer text
+        vague_c2 = make_listing(
+            platform="2dehands",
+            city="Leuven",
+            title="Roeitrainer zwart op te halen",
+            description="Staat in de garage, doe een bod.",
+            price_eur=None,
+            price_type="FAST_BID",
+            is_local=True,
+            distance_from_home_km=12.4,
+        )
+        val_gem = verify_valuation_rules(
+            vague_c2,
+            {
+                "product_summary": "Concept2 roeitrainer",
+                "is_valid_resell_item": True,
+                "is_hidden_gem": True,
+                "buyer_question_nl": "Zit de PM5-monitor erbij?",
+                "effective_asking_price_eur": None,
+                "estimated_retail_eur": 1200,
+                "estimated_resale_eur": 750,
+                "resale_demand": "medium",
+                "confidence": "low",
+                "reasoning_nl": "Lijkt op foto op een Concept2 Model D, monitor niet leesbaar.",
+                "suggested_opening_offer_eur": 350,
+            },
+            50.0,
+            100.0,
+            300.0,
+            allow_hidden_gems=True,
+        )
+        assert val_gem is not None
+        self.assertEqual(val_gem.buyer_question_nl, "Zit de PM5-monitor erbij?")
+        self.assertIn("Zit de PM5-monitor erbij?", val_gem.suggested_message_nl or "")
+
+        from dataclasses import replace as dc_replace
+
+        val_with_sold = dc_replace(
+            val_gem,
+            market_comps_count=2,
+            market_comps_min_eur=700.0,
+            market_comps_median_eur=730.0,
+            market_comps_max_eur=760.0,
+            market_comps_basis="sold",
+            market_comps_sold_count=2,
+            market_comps_sold_median_eur=730.0,
+        )
+        msg_sold = format_deal_html(
+            DealMatch(listing=vague_c2, reason="gem", ai_valuation=val_with_sold),
+            home_name="Tremelo",
+        )
+        self.assertIn("Verkocht/geres. (2)", msg_sold)
+        self.assertIn("Zit de PM5-monitor erbij?", msg_sold)
+        self.assertIn("Koopvraag:", msg_sold)
+        self.assertLessEqual(len(msg_sold), 1024)
 
 
 if __name__ == "__main__":
