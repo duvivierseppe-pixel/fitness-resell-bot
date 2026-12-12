@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
-from datetime import datetime, timezone
+from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 from scraper import Listing
 
@@ -77,6 +80,22 @@ class ListingStore:
             CREATE TABLE IF NOT EXISTS bot_state (
                 key TEXT PRIMARY KEY,
                 value TEXT
+            )
+            """
+        )
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pending_queue (
+                platform TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                listing_json TEXT NOT NULL,
+                search_name TEXT NOT NULL,
+                match_reason TEXT,
+                detected_kg REAL,
+                price_per_kg REAL,
+                queued_utc TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (platform, item_id)
             )
             """
         )
@@ -304,6 +323,135 @@ class ListingStore:
 
     def count_seen(self) -> int:
         cur = self._conn.execute("SELECT COUNT(*) FROM seen_listings")
+        row = cur.fetchone()
+        return int(row[0]) if row else 0
+
+    def enqueue_candidate(
+        self,
+        listing: Listing,
+        search_name: str,
+        match_reason: str = "",
+        detected_kg: float | None = None,
+        price_per_kg: float | None = None,
+    ) -> None:
+        """Persist a candidate that couldn't be AI-checked this run so it runs next time."""
+        now_utc = datetime.now(timezone.utc).isoformat()
+        payload = asdict(listing)
+        listing_json = json.dumps(payload, ensure_ascii=False)
+        self._conn.execute(
+            """
+            INSERT INTO pending_queue (
+                platform, item_id, listing_json, search_name,
+                match_reason, detected_kg, price_per_kg, queued_utc, attempts
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+            ON CONFLICT(platform, item_id) DO UPDATE SET
+                listing_json = excluded.listing_json,
+                search_name = excluded.search_name,
+                match_reason = excluded.match_reason,
+                detected_kg = excluded.detected_kg,
+                price_per_kg = excluded.price_per_kg,
+                attempts = pending_queue.attempts + 1
+            """,
+            (
+                listing.platform,
+                listing.item_id,
+                listing_json,
+                search_name,
+                match_reason,
+                detected_kg,
+                price_per_kg,
+                now_utc,
+            ),
+        )
+        self._conn.commit()
+
+    def load_queued_candidates(
+        self,
+        max_age_hours: float = 72.0,
+        max_attempts: int = 5,
+    ) -> list[tuple[Listing, str, str, float | None, float | None]]:
+        """Load still-valid queued candidates and prune expired/exhausted entries."""
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=max_age_hours)
+        cur = self._conn.execute(
+            """
+            SELECT platform, item_id, listing_json, search_name,
+                   match_reason, detected_kg, price_per_kg, queued_utc, attempts
+            FROM pending_queue
+            ORDER BY queued_utc ASC
+            """
+        )
+        rows = cur.fetchall()
+        valid_fields = set(Listing.__dataclass_fields__.keys())
+        results: list[tuple[Listing, str, str, float | None, float | None]] = []
+        to_prune: list[tuple[str, str]] = []
+
+        for (
+            platform,
+            item_id,
+            listing_json,
+            search_name,
+            match_reason,
+            detected_kg,
+            price_per_kg,
+            queued_utc,
+            attempts,
+        ) in rows:
+            expired = False
+            if int(attempts or 0) > max_attempts:
+                expired = True
+            else:
+                try:
+                    q_dt = datetime.fromisoformat(str(queued_utc))
+                    if q_dt.tzinfo is None:
+                        q_dt = q_dt.replace(tzinfo=timezone.utc)
+                    if q_dt < cutoff:
+                        expired = True
+                except ValueError:
+                    expired = True
+
+            if expired:
+                to_prune.append((str(platform), str(item_id)))
+                continue
+
+            try:
+                raw: dict[str, Any] = json.loads(listing_json)
+                if "image_urls" in raw and isinstance(raw["image_urls"], list):
+                    raw["image_urls"] = tuple(raw["image_urls"])
+                filtered = {k: v for k, v in raw.items() if k in valid_fields}
+                listing = Listing(**filtered)
+            except (json.JSONDecodeError, TypeError, ValueError):
+                to_prune.append((str(platform), str(item_id)))
+                continue
+
+            results.append(
+                (
+                    listing,
+                    str(search_name or listing.search_name),
+                    str(match_reason or ""),
+                    float(detected_kg) if detected_kg is not None else None,
+                    float(price_per_kg) if price_per_kg is not None else None,
+                )
+            )
+
+        if to_prune:
+            self._conn.executemany(
+                "DELETE FROM pending_queue WHERE platform = ? AND item_id = ?",
+                to_prune,
+            )
+            self._conn.commit()
+
+        return results
+
+    def remove_from_queue(self, platform: str, item_id: str) -> None:
+        self._conn.execute(
+            "DELETE FROM pending_queue WHERE platform = ? AND item_id = ?",
+            (platform, item_id),
+        )
+        self._conn.commit()
+
+    def count_queued(self) -> int:
+        cur = self._conn.execute("SELECT COUNT(*) FROM pending_queue")
         row = cur.fetchone()
         return int(row[0]) if row else 0
 
