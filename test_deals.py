@@ -946,6 +946,195 @@ class TestDealEvaluation(unittest.TestCase):
         assert val_overweight is not None
         self.assertEqual(val_overweight.bmw_x3_fit, "aanhanger_nodig")
 
+    def test_multi_rule_evaluation_does_not_drop_rogue_set_on_first_rule(self) -> None:
+        from bot import evaluate_against_all_rules
+
+        general_rule = {
+            "name": "Fitnessmateriaal rond Tremelo (algemeen, 30 km)",
+            "query": "fitness",
+            "platforms": ["2dehands"],
+            "local_only": True,
+            "max_price_eur": 1200,
+        }
+        rogue_rule = {
+            "name": "Rogue Fitness (racks, barbells, bumpers)",
+            "query": "rogue",
+            "max_price_eur": 2500,
+            "must_include_any": ["rogue", "monster lite"],
+        }
+        platforms_cfg = {"2dehands": {"enabled": True}, "marktplaats": {"enabled": True}}
+
+        # €1400 Rogue set fetched ONLY by the general fitness rule (max €1200) ->
+        # rejected by general_rule, but MUST still match rogue_rule!
+        rogue_ad = make_listing(
+            platform="2dehands",
+            item_id="a-rogue-1400",
+            title="Rogue Monster Lite Power Rack + 180 kg bumpers",
+            description="Complete set, zo goed als nieuw.",
+            price_eur=1400.0,
+            is_local=True,
+            distance_from_home_km=12.0,
+            search_name=general_rule["name"],
+        )
+        best = evaluate_against_all_rules(
+            fetched_pairs=[(rogue_ad, general_rule)],
+            all_enabled_rules=[general_rule, rogue_rule],
+            global_filters={},
+            platforms_cfg=platforms_cfg,
+        )
+        self.assertIsNotNone(best)
+        assert best is not None
+        win_listing, win_rule, _ = best
+        self.assertEqual(win_rule["name"], rogue_rule["name"])
+        self.assertEqual(win_listing.search_name, rogue_rule["name"])
+
+        # When BOTH rules match (e.g. €900 Rogue set), specific Rogue rule wins over generic fitness rule
+        cheaper_rogue = make_listing(
+            platform="2dehands",
+            item_id="a-rogue-900",
+            title="Rogue Monster Lite Rack",
+            price_eur=900.0,
+            is_local=True,
+            distance_from_home_km=12.0,
+            search_name=general_rule["name"],
+        )
+        best2 = evaluate_against_all_rules(
+            fetched_pairs=[(cheaper_rogue, general_rule)],
+            all_enabled_rules=[general_rule, rogue_rule],
+            global_filters={},
+            platforms_cfg=platforms_cfg,
+        )
+        assert best2 is not None
+        self.assertEqual(best2[1]["name"], rogue_rule["name"])
+
+    def test_overflow_queue_persists_candidates_across_runs(self) -> None:
+        from unittest.mock import patch
+        import bot as bot_mod
+
+        ad_local = make_listing(
+            platform="2dehands",
+            item_id="q-local-1",
+            title="Rogue Rack lokaal",
+            price_eur=500.0,
+            is_local=True,
+            latitude=50.8798,
+            longitude=4.7005,
+            date_label="Vandaag",
+        )
+        ad_far = make_listing(
+            platform="marktplaats",
+            item_id="q-far-2",
+            title="Rogue Rack ver",
+            price_eur=600.0,
+            is_local=False,
+            latitude=52.0907,
+            longitude=5.1214,
+            date_label="Vandaag",
+        )
+
+        cfg = {
+            "telegram": {"bot_token": "tok", "chat_id": "123"},
+            "home_location": {
+                "name": "Tremelo",
+                "latitude": 50.9912,
+                "longitude": 4.7031,
+                "local_radius_km": 30,
+                "local_min_estimated_profit_eur": 100,
+            },
+            "ai_valuation": {"enabled": True, "api_key": "fake-key", "max_ai_calls_per_run": 1},
+            "request_delay_seconds": 0,
+            "platforms": {
+                "2dehands": {"enabled": True},
+                "marktplaats": {"enabled": True},
+            },
+            "global_filters": {"exclude_commercial": True, "exclude_reserved": True},
+            "searches": [
+                {
+                    "name": "Rogue Fitness",
+                    "query": "rogue",
+                    "enabled": True,
+                    "max_price_eur": 2500,
+                }
+            ],
+        }
+
+        sent_ids: list[str] = []
+
+        class FakeValuator:
+            is_configured = True
+            max_percent_of_retail = 50.0
+            min_estimated_profit_eur = 350.0
+
+            def evaluate(self, listing, **_kwargs):
+                return verify_valuation_rules(
+                    listing,
+                    {
+                        "product_summary": listing.title,
+                        "is_valid_resell_item": True,
+                        "effective_asking_price_eur": listing.price_eur,
+                        "estimated_retail_eur": 2000,
+                        "estimated_resale_eur": 1100,
+                        "resale_demand": "high",
+                        "confidence": "high",
+                        "reasoning_nl": "Goede deal.",
+                        "suggested_opening_offer_eur": 450,
+                    },
+                    50.0,
+                    100.0 if listing.is_local else 350.0,
+                    300.0,
+                )
+
+        class FakeNotifier:
+            is_configured = True
+
+            def send_deal(self, match):
+                sent_ids.append(match.listing.item_id)
+                return True
+
+            def update_live_status(self, **_kwargs):
+                return 99
+
+            def send_daily_summary(self, *_args, **_kwargs):
+                return True
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db = Path(tmpdir) / "queue_test.db"
+
+            # Run 1: Both ads fetched, but max_ai_override=1 -> local runs now, far is queued!
+            def fake_fetch_run1(platform, **_kwargs):
+                return [ad_local] if platform == "2dehands" else [ad_far]
+
+            with (
+                patch.object(bot_mod, "fetch_listings", side_effect=fake_fetch_run1),
+                patch.object(bot_mod, "enrich_listing_details", side_effect=lambda l: l),
+                patch.object(bot_mod, "fetch_coolblue_retail_price", return_value=None),
+                patch.object(bot_mod, "fetch_market_comps", return_value=None),
+                patch.object(bot_mod, "_build_valuator", return_value=FakeValuator()),
+                patch.object(bot_mod, "_build_notifier", return_value=FakeNotifier()),
+            ):
+                bot_mod.run_bot(cfg, db, max_ai_override=1)
+
+            self.assertEqual(sent_ids, ["q-local-1"])
+            with ListingStore(db) as store:
+                self.assertEqual(store.count_queued(), 1)
+
+            # Run 2: Scraper returns NOTHING (q-far-2 fell off search page 1!),
+            # yet Run 2 MUST pick up q-far-2 from the persistent queue and send it!
+            with (
+                patch.object(bot_mod, "fetch_listings", return_value=[]),
+                patch.object(bot_mod, "enrich_listing_details", side_effect=lambda l: l),
+                patch.object(bot_mod, "fetch_coolblue_retail_price", return_value=None),
+                patch.object(bot_mod, "fetch_market_comps", return_value=None),
+                patch.object(bot_mod, "_build_valuator", return_value=FakeValuator()),
+                patch.object(bot_mod, "_build_notifier", return_value=FakeNotifier()),
+            ):
+                bot_mod.run_bot(cfg, db, max_ai_override=5)
+
+            self.assertEqual(sent_ids, ["q-local-1", "q-far-2"])
+            with ListingStore(db) as store:
+                self.assertEqual(store.count_queued(), 0)
+                self.assertTrue(store.is_seen("marktplaats", "q-far-2"))
+
 
 if __name__ == "__main__":
     unittest.main()
