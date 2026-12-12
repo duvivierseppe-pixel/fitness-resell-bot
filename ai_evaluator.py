@@ -47,6 +47,10 @@ class AIValuation:
     market_comps_count: int | None = None
     market_comps_min_eur: float | None = None
     market_comps_median_eur: float | None = None
+    market_comps_max_eur: float | None = None
+    market_comps_basis: str = "asking"
+    market_comps_sold_count: int = 0
+    market_comps_sold_median_eur: float | None = None
     pokemon_authenticity: str | None = None
     pokemon_authenticity_note_nl: str | None = None
     pokemon_condition_grade: str | None = None
@@ -54,6 +58,7 @@ class AIValuation:
     pokemon_cards: tuple[dict[str, str], ...] = ()
     pokemon_card_prices: tuple[CardPriceResult, ...] = ()
     is_hidden_gem: bool = False
+    buyer_question_nl: str | None = None
     estimated_weight_kg: float | None = None
     bmw_x3_fit: str | None = None
     bmw_x3_fit_note_nl: str | None = None
@@ -199,7 +204,7 @@ CRUCIALE REGELS (streng volgen):
 4. **`is_valid_resell_item`:** `false` bij losse accessoires/kabels/hoezen, lege dozen, kleding, namaak/replica, duidelijk kapotte rommel of zakelijke nieuwprijzen.
 5. **`confidence` & `is_hidden_gem` (BELANGRIJK — VAGE ADVERTENTIES / HIDDEN GEMS):**
    - Verkopers die niet weten wat ze hebben zetten vaak **vage titels of weinig tekst** neer (*"oude kaarten van zolder"*, *"fitness spullen schuur opruiming"*, *"koffiemachine zilver"*, *"partij gereedschap van opa"*, *"bureaustoel zwart"*), onscherpe foto's of alleen *"bieden"*.
-   - **WIJS EEN VAGE ADVERTENTIE NIET AF alleen omdat merk/modelnummer of details ontbreken!** Als de foto's of tekst echte signalen van verborgen waarde tonen (zwaar/degelijk materiaal, grote partij, vintage kaarten/map, degelijke machine, lage prijs/bieden), zet dan **`"is_hidden_gem": true`**, geef een nuchtere schatting van `estimated_retail_eur` & `estimated_resale_eur`, zet `resale_demand` op `"medium"` of `"high"`, en leg in `reasoning_nl` kort uit waarom het een hidden gem kan zijn én wat je best even navraagt.
+   - **WIJS EEN VAGE ADVERTENTIE NIET AF alleen omdat merk/modelnummer of details ontbreken!** Als de foto's of tekst echte signalen van verborgen waarde tonen (zwaar/degelijk materiaal, grote partij, vintage kaarten/map, degelijke machine, lage prijs/bieden), zet dan **`"is_hidden_gem": true`**, geef een nuchtere schatting van `estimated_retail_eur` & `estimated_resale_eur`, zet `resale_demand` op `"medium"` of `"high"`, en vul in **`"buyer_question_nl"`** **precies één korte, concrete koopvraag** in (max 70 tekens) waarmee de koper direct de echte waarde checkt (bijv. `"Zit de PM5-monitor erbij?"`, `"Welke accu's en lader zitten erbij?"`, `"Kun je een scherpe foto van de holo-kaarten sturen?"`). Bij een duidelijke niet-vage advertentie (`is_hidden_gem: false`), zet `buyer_question_nl` op `""`.
    - `"confidence"`: `"high"` als merk/model en staat duidelijk zijn, `"medium"` bij lichte onzekerheid, `"low"` bij vage advertenties / hidden gems zonder modelnummer.
 6. **`suggested_opening_offer_eur`:** Een realistisch laag openingsbod waarmee je na doorverkoop minstens €{int(min_profit_eur)} winst overhoudt (altijd lager dan eventuele vraagprijs).
 7. **BMW X3 laad- & gewichtscheck (`estimated_weight_kg`, `bmw_x3_fit`, `bmw_x3_fit_note_nl`):**
@@ -216,6 +221,7 @@ Antwoord UITSLUITEND met geldig JSON:
   "market_search_query": "korte 2-4 woorden zoekterm voor exact dit model op 2dehands/Marktplaats (bijv. 'Sage Barista Express' of 'Concept2 Model D PM5')",
   "is_valid_resell_item": true,
   "is_hidden_gem": false,
+  "buyer_question_nl": "",
   "effective_asking_price_eur": null,
   "price_note_nl": "",
   "estimated_retail_eur": 0,
@@ -234,6 +240,7 @@ def _build_offer_message(
     listing: Listing,
     product_summary: str,
     offer_eur: int,
+    buyer_question_nl: str | None = None,
 ) -> str:
     """Generate a clean, natural Dutch offer message guaranteed to match offer_eur."""
     city_part = (
@@ -242,8 +249,15 @@ def _build_offer_message(
         else ""
     )
     clean_summary = product_summary.strip().rstrip(".!?")
+    q_part = ""
+    if buyer_question_nl:
+        q_clean = buyer_question_nl.strip().strip('"').strip("'")
+        if q_clean:
+            if not q_clean.endswith("?"):
+                q_clean += "?"
+            q_part = f" {q_clean}"
     return (
-        f"Hoi! Ik heb serieuze interesse in de {clean_summary}. "
+        f"Hoi! Ik heb serieuze interesse in de {clean_summary}.{q_part} "
         f"Ik kan hem snel bij je{city_part} ophalen voor €{offer_eur}, komen we daar samen uit?"
     )
 
@@ -540,6 +554,8 @@ def verify_valuation_rules(
     product_summary = str(parsed.get("product_summary") or listing.title).strip()
     market_search_query = str(parsed.get("market_search_query") or "").strip()[:60]
     reasoning_nl = str(parsed.get("reasoning_nl") or "").strip()
+    raw_q = str(parsed.get("buyer_question_nl") or "").strip().strip('"').strip("'")
+    buyer_question_nl = (raw_q[:80] if (is_hidden_gem and raw_q) else None)
 
     raw_weight = parsed.get("estimated_weight_kg")
     est_weight_kg: float | None = None
@@ -586,7 +602,12 @@ def verify_valuation_rules(
 
     is_actually_free = (effective_price == 0.0)
     suggested_msg = (
-        _build_offer_message(listing, product_summary, suggested_offer)
+        _build_offer_message(
+            listing,
+            product_summary,
+            suggested_offer,
+            buyer_question_nl=buyer_question_nl,
+        )
         if not is_actually_free
         else None
     )
@@ -622,6 +643,7 @@ def verify_valuation_rules(
             pokemon_condition_note_nl=poke_cond_note,
             pokemon_cards=poke_cards,
             is_hidden_gem=is_hidden_gem,
+            buyer_question_nl=buyer_question_nl,
             estimated_weight_kg=est_weight_kg,
             bmw_x3_fit=bmw_x3_fit,
             bmw_x3_fit_note_nl=bmw_x3_fit_note,
@@ -659,6 +681,7 @@ def verify_valuation_rules(
         pokemon_condition_note_nl=poke_cond_note,
         pokemon_cards=poke_cards,
         is_hidden_gem=is_hidden_gem,
+        buyer_question_nl=buyer_question_nl,
         estimated_weight_kg=est_weight_kg,
         bmw_x3_fit=bmw_x3_fit,
         bmw_x3_fit_note_nl=bmw_x3_fit_note,
