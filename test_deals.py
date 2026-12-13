@@ -1396,6 +1396,54 @@ class TestDealEvaluation(unittest.TestCase):
             )
         )
 
+        # Big stake (€10.000 inleg -> €14.000 verkoop = +€4.000 winst = 40% ROI) -> ACCEPTED via tiered brackets!
+        big_lot = make_listing(price_eur=10000.0, is_local=False)
+        val_10k = verify_valuation_rules(
+            big_lot,
+            {
+                "product_summary": "Complete sportschool inventaris",
+                "is_valid_resell_item": True,
+                "effective_asking_price_eur": 10000,
+                "estimated_retail_eur": 28000,
+                "estimated_resale_eur": 14000,
+                "resale_demand": "high",
+                "confidence": "high",
+                "reasoning_nl": "Grote partij met €4.000 absolute winst.",
+                "suggested_opening_offer_eur": 9000,
+            },
+            50.0,
+            350.0,
+            850.0,
+            min_roi_percent=50.0,
+        )
+        self.assertIsNotNone(val_10k)
+        assert val_10k is not None
+        self.assertEqual(val_10k.estimated_profit_eur, 4000.0)
+        self.assertEqual(val_10k.roi_percent, 40.0)
+
+        # €250 inleg -> €350 verkoop (+€100 = 40% ROI) -> STILL REJECTED (needs >= €125 at 50%!)
+        small_250 = make_listing(price_eur=250.0, is_local=True)
+        self.assertIsNone(
+            verify_valuation_rules(
+                small_250,
+                {
+                    "product_summary": "Apparaat €250",
+                    "is_valid_resell_item": True,
+                    "effective_asking_price_eur": 250,
+                    "estimated_retail_eur": 600,
+                    "estimated_resale_eur": 350,
+                    "resale_demand": "high",
+                    "confidence": "high",
+                    "reasoning_nl": "40% ROI onder €1000 is te laag.",
+                    "suggested_opening_offer_eur": 225,
+                },
+                50.0,
+                100.0,
+                300.0,
+                min_roi_percent=50.0,
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
