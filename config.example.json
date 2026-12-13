@@ -27,6 +27,7 @@
     "max_percent_of_retail": 50,
     "min_estimated_profit_eur": 350,
     "min_resale_for_bidding_eur": 850,
+    "min_roi_percent": 50,
     "min_confidence": "medium",
     "min_confidence_bidding": "medium",
     "min_resale_demand": "high",
