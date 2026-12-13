@@ -307,17 +307,24 @@ def format_deal_html(
             f"🔴 <b>INKOOP:</b> <code>{html.escape(buy_short)}</code>  ➜  🟢 <b>VERKOOP:</b> <code>~{html.escape(resale_str)}</code>"
         ]
         if ai.estimated_profit_eur is not None:
+            roi_tag = (
+                f"+{int(round(ai.roi_percent))}% ROI"
+                if ai.roi_percent is not None and ai.roi_percent > 0
+                else ""
+            )
             if drive is not None:
                 fuel_eur = int(drive["fuel_eur"])
                 net_after_fuel = round(ai.estimated_profit_eur - fuel_eur)
+                meta_parts = [p for p in (roi_tag, retail_meta, f"na {_fmt_eur(fuel_eur)} benzine") if p]
                 banner_lines.append(
                     f"💵 <b>NETTO WINST:</b> <code>+~{html.escape(_fmt_eur(net_after_fuel))}</code> "
-                    f"<i>({html.escape(retail_meta)} • na {html.escape(_fmt_eur(fuel_eur))} benzine)</i>"
+                    f"<i>({html.escape(' • '.join(meta_parts))})</i>"
                 )
             else:
+                meta_parts = [p for p in (roi_tag, retail_meta) if p]
                 banner_lines.append(
                     f"💵 <b>WINST:</b> <code>+~{html.escape(_fmt_eur(ai.estimated_profit_eur))}</code> "
-                    f"<i>({html.escape(retail_meta)})</i>"
+                    f"<i>({html.escape(' • '.join(meta_parts))})</i>"
                 )
         lines.append("")
         lines.append("<blockquote>" + "\n".join(banner_lines) + "</blockquote>")
