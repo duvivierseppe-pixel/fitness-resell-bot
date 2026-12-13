@@ -1274,6 +1274,128 @@ class TestDealEvaluation(unittest.TestCase):
         self.assertIn("Koopvraag:", msg_sold)
         self.assertLessEqual(len(msg_sold), 1024)
 
+    def test_minimum_50pct_roi_scaling_with_stake(self) -> None:
+        base_local = make_listing(
+            platform="2dehands",
+            city="Leuven",
+            title="Professionele thuisgym set",
+            price_eur=1000.0,
+            is_local=True,
+            distance_from_home_km=12.4,
+        )
+        # €1.000 inleg -> €1.100 verkoop (+€100 = 10% ROI) -> REJECTED even locally!
+        self.assertIsNone(
+            verify_valuation_rules(
+                base_local,
+                {
+                    "product_summary": "Thuisgym set",
+                    "is_valid_resell_item": True,
+                    "effective_asking_price_eur": 1000,
+                    "estimated_retail_eur": 2500,
+                    "estimated_resale_eur": 1100,
+                    "resale_demand": "high",
+                    "confidence": "high",
+                    "reasoning_nl": "Te lage ROI.",
+                    "suggested_opening_offer_eur": 900,
+                },
+                50.0,
+                100.0,
+                300.0,
+                min_roi_percent=50.0,
+            )
+        )
+        # €1.000 inleg -> €1.400 verkoop (+€400 = 40% ROI) -> REJECTED (< 50% ROI)!
+        self.assertIsNone(
+            verify_valuation_rules(
+                base_local,
+                {
+                    "product_summary": "Thuisgym set",
+                    "is_valid_resell_item": True,
+                    "effective_asking_price_eur": 1000,
+                    "estimated_retail_eur": 2500,
+                    "estimated_resale_eur": 1400,
+                    "resale_demand": "high",
+                    "confidence": "high",
+                    "reasoning_nl": "40% ROI net te laag.",
+                    "suggested_opening_offer_eur": 900,
+                },
+                50.0,
+                100.0,
+                300.0,
+                min_roi_percent=50.0,
+            )
+        )
+        # €1.000 inleg -> €1.500 verkoop (+€500 = 50% ROI) -> ACCEPTED & shows +50% ROI!
+        val_ok = verify_valuation_rules(
+            base_local,
+            {
+                "product_summary": "Thuisgym set",
+                "is_valid_resell_item": True,
+                "effective_asking_price_eur": 1000,
+                "estimated_retail_eur": 2500,
+                "estimated_resale_eur": 1500,
+                "resale_demand": "high",
+                "confidence": "high",
+                "reasoning_nl": "Sterke 50% ROI deal.",
+                "suggested_opening_offer_eur": 900,
+            },
+            50.0,
+            100.0,
+            300.0,
+            min_roi_percent=50.0,
+        )
+        self.assertIsNotNone(val_ok)
+        assert val_ok is not None
+        self.assertEqual(val_ok.roi_percent, 50.0)
+        msg = format_deal_html(
+            DealMatch(listing=base_local, reason="deal", ai_valuation=val_ok),
+            home_name="Tremelo",
+        )
+        self.assertIn("+50% ROI", msg)
+
+        # €500 inleg -> €700 verkoop (+€200 = 40% ROI) -> REJECTED; €750 (+€250 = 50% ROI) -> ACCEPTED
+        mid_local = make_listing(price_eur=500.0, is_local=True)
+        self.assertIsNone(
+            verify_valuation_rules(
+                mid_local,
+                {
+                    "product_summary": "Festool set",
+                    "is_valid_resell_item": True,
+                    "effective_asking_price_eur": 500,
+                    "estimated_retail_eur": 1200,
+                    "estimated_resale_eur": 700,
+                    "resale_demand": "high",
+                    "confidence": "high",
+                    "reasoning_nl": "40% ROI.",
+                    "suggested_opening_offer_eur": 450,
+                },
+                50.0,
+                100.0,
+                300.0,
+                min_roi_percent=50.0,
+            )
+        )
+        self.assertIsNotNone(
+            verify_valuation_rules(
+                mid_local,
+                {
+                    "product_summary": "Festool set",
+                    "is_valid_resell_item": True,
+                    "effective_asking_price_eur": 500,
+                    "estimated_retail_eur": 1200,
+                    "estimated_resale_eur": 750,
+                    "resale_demand": "high",
+                    "confidence": "high",
+                    "reasoning_nl": "50% ROI.",
+                    "suggested_opening_offer_eur": 450,
+                },
+                50.0,
+                100.0,
+                300.0,
+                min_roi_percent=50.0,
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
