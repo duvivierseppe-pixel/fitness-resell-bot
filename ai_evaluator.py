@@ -65,6 +65,62 @@ class AIValuation:
     bmw_x3_fit_note_nl: str | None = None
 
 
+def required_profit_for_stake(
+    stake_eur: float,
+    base_min_profit_eur: float,
+    min_roi_percent: float = 50.0,
+) -> float:
+    """
+    Compute required minimum profit using progressive marginal ROI brackets so
+    small/mid deals require strict ROI (default 50% up to €1.000) while huge
+    high-absolute-profit deals (e.g. €10k -> €4k profit) are still accepted:
+    - First €1.000 of stake: min_roi_percent (50%)
+    - €1.000 .. €3.000:      35% marginal (scaled proportionally if min_roi_percent != 50)
+    - Above €3.000:          25% marginal
+    """
+    if stake_eur <= 0 or min_roi_percent <= 0:
+        return float(base_min_profit_eur)
+
+    r1 = min_roi_percent / 100.0
+    r2 = r1 * 0.70  # 35% when r1=50%
+    r3 = r1 * 0.50  # 25% when r1=50%
+
+    tier1 = min(stake_eur, 1000.0)
+    tier2 = min(max(0.0, stake_eur - 1000.0), 2000.0)
+    tier3 = max(0.0, stake_eur - 3000.0)
+    roi_required = (tier1 * r1) + (tier2 * r2) + (tier3 * r3)
+    return round(max(float(base_min_profit_eur), roi_required), 2)
+
+
+def max_stake_for_resale(
+    resale_eur: float,
+    base_min_profit_eur: float,
+    min_roi_percent: float = 50.0,
+) -> float:
+    """Inverse of required_profit_for_stake: highest buy price that still satisfies profit & tiered ROI."""
+    if resale_eur <= base_min_profit_eur:
+        return 0.0
+    if min_roi_percent <= 0:
+        return max(0.0, resale_eur - base_min_profit_eur)
+
+    r1 = min_roi_percent / 100.0
+    r2 = r1 * 0.70
+    r3 = r1 * 0.50
+
+    # Resale boundary at stake=1000 and stake=3000
+    resale_at_1k = 1000.0 * (1.0 + r1)
+    resale_at_3k = resale_at_1k + 2000.0 * (1.0 + r2)
+
+    if resale_eur <= resale_at_1k:
+        roi_cap = resale_eur / (1.0 + r1)
+    elif resale_eur <= resale_at_3k:
+        roi_cap = 1000.0 + (resale_eur - resale_at_1k) / (1.0 + r2)
+    else:
+        roi_cap = 3000.0 + (resale_eur - resale_at_3k) / (1.0 + r3)
+
+    return max(0.0, min(resale_eur - base_min_profit_eur, roi_cap))
+
+
 def _round_to_25(amount: float) -> int:
     if amount <= 50:
         return 50
@@ -169,7 +225,7 @@ def _build_prompt(
   "pokemon_cards": [{"name": "string", "number": "string"}]"""
 
     return f"""Je bent een keiharde, realistische tweedehands reseller in Nederland en België (2dehands & Marktplaats) gespecialiseerd in fitnessmateriaal, professioneel gereedschap, fietsen, koffiemachines, Apple/audio/gaming, Pokémon/Nintendo, tuin/BBQ en design.
-Je koopt ALLEEN als je echt snel en betrouwbaar minstens €{int(min_profit_eur)} netto winst én minstens {int(min_roi_percent)}% rendement (ROI) op je inleg kunt maken (bijv. bij €1.000 inkoop minstens €{int(round(1000 * min_roi_percent / 100))} winst). Liever 10 twijfelgevallen afwijzen dan 1 slechte deal doorsturen!
+Je koopt ALLEEN als je echt snel en betrouwbaar minstens €{int(min_profit_eur)} netto winst én een sterk rendement op je inleg kunt maken (min. {int(min_roi_percent)}% ROI t/m €1.000 inleg; bij grote partijen boven €1.000 loopt de vereiste % geleidelijk af naar ~30–40% omdat de absolute winst dan hoog genoeg is). Liever 10 twijfelgevallen afwijzen dan 1 slechte deal doorsturen!
 
 Bekijk zowel de tekst ALS alle meegestuurde foto's (indien aanwezig — let op typeplaatjes, merk/model, accu's, accessoires, slijtage/schade en authenticiteit) zeer kritisch.
 
@@ -592,10 +648,8 @@ def verify_valuation_rules(
         ai_offer = 0.0
 
     max_offer_for_profit = max(50.0, resale - min_estimated_profit_eur - 50.0)
-    max_offer_for_roi = (
-        max(50.0, resale / (1.0 + (min_roi_percent / 100.0)))
-        if min_roi_percent > 0
-        else resale
+    max_offer_for_roi = max(
+        50.0, max_stake_for_resale(resale, min_estimated_profit_eur, min_roi_percent)
     )
     max_offer_retail = max(50.0, retail * 0.40)
     capped_offer = min(max_offer_for_profit, max_offer_for_roi, max_offer_retail)
@@ -629,9 +683,8 @@ def verify_valuation_rules(
     if effective_price is not None:
         pct_of_retail = round((effective_price / retail) * 100.0, 1)
         est_profit = round(resale - effective_price, 0)
-        required_profit = max(
-            min_estimated_profit_eur,
-            effective_price * (min_roi_percent / 100.0) if min_roi_percent > 0 else 0.0,
+        required_profit = required_profit_for_stake(
+            effective_price, min_estimated_profit_eur, min_roi_percent
         )
         roi_pct = (
             round(((resale - effective_price) / effective_price) * 100.0, 0)
@@ -681,9 +734,8 @@ def verify_valuation_rules(
     if resale < effective_min_bidding_resale:
         return None
     bid_profit = round(resale - suggested_offer, 0)
-    required_bid_profit = max(
-        min_estimated_profit_eur,
-        suggested_offer * (min_roi_percent / 100.0) if min_roi_percent > 0 else 0.0,
+    required_bid_profit = required_profit_for_stake(
+        suggested_offer, min_estimated_profit_eur, min_roi_percent
     )
     if bid_profit < required_bid_profit:
         return None
