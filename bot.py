@@ -131,6 +131,7 @@ def _build_valuator(config: dict[str, Any]) -> GeminiValuator | None:
         min_resale_for_bidding_eur=float(
             ai_cfg.get("min_resale_for_bidding_eur", 850.0)
         ),
+        min_roi_percent=float(ai_cfg.get("min_roi_percent", 50.0)),
         min_confidence=str(ai_cfg.get("min_confidence") or "medium"),
         min_confidence_bidding=str(ai_cfg.get("min_confidence_bidding") or "medium"),
         min_resale_demand=str(ai_cfg.get("min_resale_demand") or "high"),
@@ -704,14 +705,19 @@ def run_bot(
                     target_condition=listing.condition,
                 )
                 if comps is not None:
-                    required_profit = (
+                    base_required_profit = (
                         float(local_min_profit)
                         if listing.is_local and local_min_profit is not None
                         else valuator.min_estimated_profit_eur
                     )
                     comp_median = float(comps["median_eur"])
                     eff_p = valuation.effective_asking_price_eur
-                    # Guardrail: reject if >= 3 strict comps show market median is way below needed profit
+                    roi_min = float(getattr(valuator, "min_roi_percent", 50.0))
+                    required_profit = max(
+                        base_required_profit,
+                        (eff_p * (roi_min / 100.0)) if (eff_p is not None and roi_min > 0) else 0.0,
+                    )
+                    # Guardrail: reject if >= 3 strict comps show market median is way below needed profit/ROI
                     if (
                         int(comps["count"]) >= 3
                         and eff_p is not None
