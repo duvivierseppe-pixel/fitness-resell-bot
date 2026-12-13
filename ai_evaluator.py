@@ -40,8 +40,9 @@ class AIValuation:
     reasoning_nl: str
     percent_of_retail: float | None
     estimated_profit_eur: float | None
-    suggested_offer_eur: int | None
-    suggested_message_nl: str | None
+    roi_percent: float | None = None
+    suggested_offer_eur: int | None = None
+    suggested_message_nl: str | None = None
     market_search_query: str = ""
     retail_price_source: str = ""
     market_comps_count: int | None = None
@@ -126,7 +127,9 @@ def _fetch_images_inline_parts(
     return parts
 
 
-def _build_prompt(listing: Listing, min_profit_eur: float) -> str:
+def _build_prompt(
+    listing: Listing, min_profit_eur: float, min_roi_percent: float = 50.0
+) -> str:
     price_desc = (
         "Gratis (€0)"
         if listing.price_type == "FREE"
@@ -166,7 +169,7 @@ def _build_prompt(listing: Listing, min_profit_eur: float) -> str:
   "pokemon_cards": [{"name": "string", "number": "string"}]"""
 
     return f"""Je bent een keiharde, realistische tweedehands reseller in Nederland en België (2dehands & Marktplaats) gespecialiseerd in fitnessmateriaal, professioneel gereedschap, fietsen, koffiemachines, Apple/audio/gaming, Pokémon/Nintendo, tuin/BBQ en design.
-Je koopt ALLEEN als je echt snel en betrouwbaar minstens €{int(min_profit_eur)} netto winst kunt maken. Liever 10 twijfelgevallen afwijzen dan 1 slechte deal doorsturen!
+Je koopt ALLEEN als je echt snel en betrouwbaar minstens €{int(min_profit_eur)} netto winst én minstens {int(min_roi_percent)}% rendement (ROI) op je inleg kunt maken (bijv. bij €1.000 inkoop minstens €{int(round(1000 * min_roi_percent / 100))} winst). Liever 10 twijfelgevallen afwijzen dan 1 slechte deal doorsturen!
 
 Bekijk zowel de tekst ALS alle meegestuurde foto's (indien aanwezig — let op typeplaatjes, merk/model, accu's, accessoires, slijtage/schade en authenticiteit) zeer kritisch.
 
@@ -274,6 +277,7 @@ class GeminiValuator:
         max_percent_of_retail: float = 50.0,
         min_estimated_profit_eur: float = 350.0,
         min_resale_for_bidding_eur: float = 850.0,
+        min_roi_percent: float = 50.0,
         min_confidence: str = "medium",
         min_confidence_bidding: str = "medium",
         min_resale_demand: str = "high",
@@ -294,6 +298,7 @@ class GeminiValuator:
         self.max_percent_of_retail = float(max_percent_of_retail)
         self.min_estimated_profit_eur = float(min_estimated_profit_eur)
         self.min_resale_for_bidding_eur = float(min_resale_for_bidding_eur)
+        self.min_roi_percent = float(min_roi_percent)
         self.min_confidence = min_confidence.lower()
         self.min_confidence_bidding = min_confidence_bidding.lower()
         self.min_resale_demand = min_resale_demand.lower()
@@ -376,7 +381,7 @@ class GeminiValuator:
             if min_resale_bidding_override is not None
             else self.min_resale_for_bidding_eur
         )
-        prompt = _build_prompt(listing, min_profit)
+        prompt = _build_prompt(listing, min_profit, self.min_roi_percent)
         img_limit = 5 if is_pokemon_listing(listing.search_name, listing.title) else self.max_images
         image_parts = (
             _fetch_images_inline_parts(listing, max_images=img_limit)
@@ -406,6 +411,7 @@ class GeminiValuator:
             max_percent_of_retail=self.max_percent_of_retail,
             min_estimated_profit_eur=min_profit,
             min_resale_for_bidding_eur=min_resale_bidding,
+            min_roi_percent=self.min_roi_percent,
             min_confidence=self.min_confidence,
             min_confidence_bidding=self.min_confidence_bidding,
             min_resale_demand=self.min_resale_demand,
@@ -449,6 +455,7 @@ def verify_valuation_rules(
     max_percent_of_retail: float = 50.0,
     min_estimated_profit_eur: float = 350.0,
     min_resale_for_bidding_eur: float = 850.0,
+    min_roi_percent: float = 50.0,
     min_confidence: str = "medium",
     min_confidence_bidding: str = "medium",
     min_resale_demand: str = "high",
@@ -585,8 +592,13 @@ def verify_valuation_rules(
         ai_offer = 0.0
 
     max_offer_for_profit = max(50.0, resale - min_estimated_profit_eur - 50.0)
+    max_offer_for_roi = (
+        max(50.0, resale / (1.0 + (min_roi_percent / 100.0)))
+        if min_roi_percent > 0
+        else resale
+    )
     max_offer_retail = max(50.0, retail * 0.40)
-    capped_offer = min(max_offer_for_profit, max_offer_retail)
+    capped_offer = min(max_offer_for_profit, max_offer_for_roi, max_offer_retail)
     if effective_price is not None and effective_price > 0:
         capped_offer = min(capped_offer, effective_price)
 
@@ -596,8 +608,9 @@ def verify_valuation_rules(
     if effective_price is not None and effective_price > 0:
         suggested_offer = min(suggested_offer, int(round(effective_price)))
 
-    # If there's already a higher bid than our max profitable offer, skip!
-    if listing.highest_bid_eur is not None and listing.highest_bid_eur > max_offer_for_profit:
+    # If there's already a higher bid than our max profitable/ROI offer, skip!
+    max_bid_allowed = min(max_offer_for_profit, max_offer_for_roi)
+    if listing.highest_bid_eur is not None and listing.highest_bid_eur > max_bid_allowed:
         return None
 
     is_actually_free = (effective_price == 0.0)
@@ -616,10 +629,19 @@ def verify_valuation_rules(
     if effective_price is not None:
         pct_of_retail = round((effective_price / retail) * 100.0, 1)
         est_profit = round(resale - effective_price, 0)
+        required_profit = max(
+            min_estimated_profit_eur,
+            effective_price * (min_roi_percent / 100.0) if min_roi_percent > 0 else 0.0,
+        )
+        roi_pct = (
+            round(((resale - effective_price) / effective_price) * 100.0, 0)
+            if effective_price > 0
+            else None
+        )
 
         if pct_of_retail > max_percent_of_retail:
             return None
-        if est_profit < min_estimated_profit_eur:
+        if est_profit < required_profit:
             return None
 
         return AIValuation(
@@ -634,6 +656,7 @@ def verify_valuation_rules(
             reasoning_nl=reasoning_nl,
             percent_of_retail=pct_of_retail,
             estimated_profit_eur=est_profit,
+            roi_percent=roi_pct,
             suggested_offer_eur=suggested_offer if not is_actually_free else None,
             suggested_message_nl=suggested_msg,
             market_search_query=market_search_query,
@@ -657,8 +680,18 @@ def verify_valuation_rules(
     )
     if resale < effective_min_bidding_resale:
         return None
-    if (resale - suggested_offer) < min_estimated_profit_eur:
+    bid_profit = round(resale - suggested_offer, 0)
+    required_bid_profit = max(
+        min_estimated_profit_eur,
+        suggested_offer * (min_roi_percent / 100.0) if min_roi_percent > 0 else 0.0,
+    )
+    if bid_profit < required_bid_profit:
         return None
+    bid_roi_pct = (
+        round(((resale - suggested_offer) / suggested_offer) * 100.0, 0)
+        if suggested_offer > 0
+        else None
+    )
 
     return AIValuation(
         product_summary=product_summary,
@@ -671,7 +704,8 @@ def verify_valuation_rules(
         confidence=confidence,
         reasoning_nl=reasoning_nl,
         percent_of_retail=None,
-        estimated_profit_eur=round(resale - suggested_offer, 0),
+        estimated_profit_eur=bid_profit,
+        roi_percent=bid_roi_pct,
         suggested_offer_eur=suggested_offer,
         suggested_message_nl=suggested_msg,
         market_search_query=market_search_query,
