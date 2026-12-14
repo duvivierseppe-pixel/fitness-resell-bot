@@ -14,7 +14,12 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from ai_evaluator import GeminiValuator, TransientAIError, required_profit_for_stake
+from ai_evaluator import (
+    GeminiValuator,
+    TransientAIError,
+    distance_extra_profit_eur,
+    required_profit_for_stake,
+)
 from auctions import enrich_auction_lot, fetch_auction_lots
 from deals import (
     DealMatch,
@@ -716,11 +721,15 @@ def run_bot(
                     )
                     comp_median = float(comps["median_eur"])
                     eff_p = valuation.effective_asking_price_eur
-                    roi_min = float(getattr(valuator, "min_roi_percent", 50.0))
+                    speed_mult = 1.30 if valuation.sell_speed == "moderate" else 1.0
+                    roi_min = float(getattr(valuator, "min_roi_percent", 50.0)) * speed_mult
+                    req_base_profit = base_required_profit * speed_mult
+                    dist_extra = distance_extra_profit_eur(listing.distance_from_home_km)
                     required_profit = (
-                        required_profit_for_stake(eff_p, base_required_profit, roi_min)
+                        required_profit_for_stake(eff_p, req_base_profit, roi_min)
+                        + dist_extra
                         if eff_p is not None
-                        else base_required_profit
+                        else req_base_profit + dist_extra
                     )
                     # Guardrail: reject if >= 3 strict comps show market median is way below needed profit/ROI
                     if (
