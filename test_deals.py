@@ -1445,5 +1445,74 @@ class TestDealEvaluation(unittest.TestCase):
         )
 
 
+    def test_market_comp_max_price_dedupe_and_min_bid_floor(self) -> None:
+        from unittest.mock import patch
+        import scraper as scraper_mod
+        from scraper import fetch_market_comps, summarize_market_comps
+
+        # 1. Cross-platform duplicate €11.000 commercial rack must NOT count as 2 comps!
+        dup_mp = make_listing(
+            platform="marktplaats",
+            item_id="m1",
+            title="Eleiko Vaste Rubberen Dumbells 1kg t/m 52,5kg",
+            price_eur=11000.0,
+        )
+        dup_2d = make_listing(
+            platform="2dehands",
+            item_id="a1",
+            title="Eleiko Vaste Rubberen Dumbells 1kg t/m 52,5kg",
+            price_eur=11000.0,
+        )
+        self.assertIsNone(summarize_market_comps([dup_mp, dup_2d]))
+
+        # 2. max_price_eur filters out €11.000 full-gym rack when checking a €1.200 dumbbell set
+        realistic_1 = make_listing(platform="marktplaats", item_id="m2", title="Eleiko dumbbells 200 kg", price_eur=700.0)
+        realistic_2 = make_listing(platform="2dehands", item_id="a2", title="Eleiko dumbbells set 250 kg", price_eur=850.0)
+        with patch.object(
+            scraper_mod,
+            "fetch_listings",
+            side_effect=lambda platform, **_kw: [dup_mp, realistic_1] if platform == "marktplaats" else [dup_2d, realistic_2],
+        ):
+            res = fetch_market_comps(
+                "marktplaats",
+                "Eleiko dumbbells",
+                min_price_eur=250.0,
+                max_price_eur=2600.0,
+                request_delay_seconds=0,
+            )
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["max_eur"], 850.0)
+        self.assertLess(res["max_eur"], 2600.0)
+
+        # 3. min_bid_eur is deterministically enforced even when AI leaves effective_asking_price_eur=None
+        min_bid_ad = make_listing(
+            title="Eleiko Vulcano Dumbbells",
+            price_eur=None,
+            price_type="FAST_BID",
+            min_bid_eur=650.0,
+        )
+        # €650 min_bid vs €800 resale = only €150 profit -> REJECTED!
+        self.assertIsNone(
+            verify_valuation_rules(
+                min_bid_ad,
+                {
+                    "product_summary": "Eleiko Vulcano Dumbbells",
+                    "is_valid_resell_item": True,
+                    "effective_asking_price_eur": None,
+                    "estimated_retail_eur": 1800,
+                    "estimated_resale_eur": 800,
+                    "resale_demand": "high",
+                    "confidence": "high",
+                    "reasoning_nl": "Te weinig marge op minimumbod €650.",
+                    "suggested_opening_offer_eur": 400,
+                },
+                50.0,
+                350.0,
+                850.0,
+            )
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
