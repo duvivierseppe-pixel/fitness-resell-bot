@@ -1514,5 +1514,102 @@ class TestDealEvaluation(unittest.TestCase):
         )
 
 
+    def test_slow_mover_and_distance_profit_rules(self) -> None:
+        from ai_evaluator import distance_extra_profit_eur
+
+        # 1. Distance profit surcharge formula (+€2/km straight-line above 60 km)
+        self.assertEqual(distance_extra_profit_eur(None), 0.0)
+        self.assertEqual(distance_extra_profit_eur(25.0), 0.0)
+        self.assertEqual(distance_extra_profit_eur(60.0), 0.0)
+        self.assertEqual(distance_extra_profit_eur(80.0), 40.0)
+        self.assertEqual(distance_extra_profit_eur(140.0), 160.0)
+        self.assertEqual(distance_extra_profit_eur(200.0), 280.0)
+
+        base_parsed = {
+            "product_summary": "Power Rack Pro",
+            "is_valid_resell_item": True,
+            "effective_asking_price_eur": 500,
+            "estimated_retail_eur": 1600,
+            "estimated_resale_eur": 900,
+            "resale_demand": "high",
+            "sell_speed": "fast",
+            "sell_risk_nl": "",
+            "confidence": "high",
+            "reasoning_nl": "Sterke vraag.",
+            "suggested_opening_offer_eur": 450,
+            "estimated_weight_kg": 110,
+            "bmw_x3_fit": "past_gedemonteerd",
+            "bmw_x3_fit_note_nl": "Uit elkaar halen",
+        }
+
+        # 2. sell_speed == "slow" (winkeldochter) is ALWAYS rejected even with €400 profit!
+        slow_ad = make_listing(price_eur=500.0, distance_from_home_km=40.0)
+        self.assertIsNone(
+            verify_valuation_rules(
+                slow_ad,
+                dict(base_parsed, sell_speed="slow", sell_risk_nl="Incourante fietsmaat XXL"),
+                50.0,
+                350.0,
+                850.0,
+            )
+        )
+
+        # 3. sell_speed == "moderate" requires +30% extra profit (€350 * 1.30 = €455)
+        self.assertIsNone(
+            verify_valuation_rules(
+                slow_ad,
+                dict(base_parsed, sell_speed="moderate", sell_risk_nl="Deels onpare dumbbells"),
+                50.0,
+                350.0,
+                850.0,
+            )
+        )
+        mod_ok = verify_valuation_rules(
+            slow_ad,
+            dict(
+                base_parsed,
+                estimated_resale_eur=1000,
+                sell_speed="moderate",
+                sell_risk_nl="Deels onpare dumbbells",
+            ),
+            50.0,
+            350.0,
+            850.0,
+        )
+        self.assertIsNotNone(mod_ok)
+        assert mod_ok is not None
+        self.assertEqual(mod_ok.sell_speed, "moderate")
+        html_msg = format_deal_html(
+            DealMatch(listing=slow_ad, reason="deal", ai_valuation=mod_ok),
+            home_name="Tremelo",
+        )
+        self.assertIn("⏳ <b>Trager (2–6 wk):</b> Deels onpare dumbbells", html_msg)
+
+        # 4. Trailer-required ("aanhanger_nodig") auto-downgrades "fast" -> "moderate" (+30% buffer!)
+        self.assertIsNone(
+            verify_valuation_rules(
+                slow_ad,
+                dict(base_parsed, sell_speed="fast", bmw_x3_fit="aanhanger_nodig"),
+                50.0,
+                350.0,
+                850.0,
+            )
+        )
+
+        # 5. Far drive (140 km straight-line -> +€160 extra required profit -> €510 total!)
+        near_ad = make_listing(price_eur=500.0, distance_from_home_km=40.0)
+        far_ad = make_listing(price_eur=500.0, distance_from_home_km=140.0)
+        self.assertIsNotNone(verify_valuation_rules(near_ad, base_parsed, 50.0, 350.0, 850.0))
+        self.assertIsNone(verify_valuation_rules(far_ad, base_parsed, 50.0, 350.0, 850.0))
+        far_ok = verify_valuation_rules(
+            far_ad,
+            dict(base_parsed, estimated_resale_eur=1100),
+            50.0,
+            350.0,
+            850.0,
+        )
+        self.assertIsNotNone(far_ok)
+
+
 if __name__ == "__main__":
     unittest.main()
