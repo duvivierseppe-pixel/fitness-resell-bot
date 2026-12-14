@@ -587,6 +587,7 @@ def _single_platform_comp_listings(
     query: str,
     exclude_item_id: str,
     min_price_eur: float,
+    max_price_eur: float | None,
     limit: int,
     request_delay_seconds: float,
     target_query: str,
@@ -606,6 +607,7 @@ def _single_platform_comp_listings(
         and not l.is_commercial
         and l.price_eur is not None
         and l.price_eur >= min_price_eur
+        and (max_price_eur is None or l.price_eur <= max_price_eur)
         and _comp_matches_variant(l, target_query, target_variants)
     ]
 
@@ -637,11 +639,17 @@ def summarize_market_comps(
     if not comp_listings:
         return None
 
-    # Deduplicate by unique_key
+    # Deduplicate by unique_key AND cross-platform (normalized title, rounded price)
     unique_map: dict[str, Listing] = {}
+    seen_title_price: set[tuple[str, int]] = set()
     for l in comp_listings:
-        if l.price_eur is not None:
-            unique_map[l.unique_key] = l
+        if l.price_eur is None or l.unique_key in unique_map:
+            continue
+        norm_key = (re.sub(r"\s+", " ", (l.title or "").strip().lower()), int(round(l.price_eur)))
+        if norm_key in seen_title_price:
+            continue
+        seen_title_price.add(norm_key)
+        unique_map[l.unique_key] = l
     deduped = list(unique_map.values())
     if not deduped:
         return None
@@ -726,6 +734,7 @@ def fetch_market_comps(
     model_query: str,
     exclude_item_id: str = "",
     min_price_eur: float = 25.0,
+    max_price_eur: float | None = None,
     limit: int = 20,
     request_delay_seconds: float = 0.3,
     target_condition: str | None = None,
@@ -747,6 +756,7 @@ def fetch_market_comps(
         q,
         exclude_item_id,
         min_price_eur,
+        max_price_eur,
         limit,
         request_delay_seconds,
         target_query=q,
@@ -761,6 +771,7 @@ def fetch_market_comps(
                 q,
                 exclude_item_id,
                 min_price_eur,
+                max_price_eur,
                 limit,
                 request_delay_seconds,
                 target_query=q,
@@ -788,6 +799,7 @@ def fetch_market_comps(
                         broader,
                         exclude_item_id,
                         min_price_eur,
+                        max_price_eur,
                         limit,
                         request_delay_seconds,
                         target_query=q,
@@ -801,6 +813,7 @@ def fetch_market_comps(
                             broader,
                             exclude_item_id,
                             min_price_eur,
+                            max_price_eur,
                             limit,
                             request_delay_seconds,
                             target_query=q,
