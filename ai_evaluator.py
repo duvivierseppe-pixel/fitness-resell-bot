@@ -249,7 +249,7 @@ CRUCIALE REGELS (streng volgen):
    - `estimated_retail_eur`: de **ACTUELE laagste online straatprijs in NL/BE van vandaag** (bijv. Bol/Coolblue/Hornbach/Google Shopping) — **NOOIT oude introductie-/adviesprijzen van 2–5 jaar geleden gebruiken!** (Bijv. een Worx Landroid Vision M600 kost nieuw online vaak ~€600–€750, niet de oude introductieprijs van €1.200.)
    - `estimated_resale_eur`: conservatieve prijs waarvoor je dit **binnen 1–2 weken** op 2dehands/Marktplaats daadwerkelijk verkoopt (NIET de hoogste vraagprijs!).
    - **VALKUILEN PER CATEGORIE (streng afwijzen of fors afwaarderen):**
-     - *Fitness:* Oude (8–15 jaar oude) commerciële loopbanden/hometrainers/crosstrainers (Matrix/Technogym), gescheurde bekleding, oude PM2/PM3 monitors → `resale_demand: "low"`.
+     - *Fitness:* Oude (8–15 jaar oude) commerciële loopbanden/hometrainers/crosstrainers (Matrix/Technogym), gescheurde bekleding, oude PM2/PM3 monitors → `resale_demand: "low"`. **Gewichten / dumbbells / schijven:** tel ALTIJD het echte totaalgewicht in kg uit de beschrijving op! **Onpare / losse dumbbells (bijv. 1x 30kg, 1x 38kg zonder tweede stuk)** zijn moeilijk te verkopen en brengen max ~€1,20–€1,50/kg op! Realistische snelle doorverkoopprijs voor gebruikte dumbbells/schijven: normale merken ~€1,20–€1,80/kg, topmerken (Eleiko/Rogue/ATX) complete paren ~€2,50–€3,50/kg — **NOOIT** een klein los setje waarderen tegen de prijs van een complete sportschool-rack!
      - *Gereedschap (Festool/Makita/Milwaukee/DeWalt):* Kijk scherp of het **alleen body (zonder accu & lader)** is of een complete set met accu's/Systainer. Body-only kost nieuw veel minder!
      - *Fietsen / E-bikes:* Let op bouwjaar, staat, en bij e-bikes of accu + lader + sleutels aanwezig zijn (ontbrekende accu/lader/sleutels = `resale_demand: "low"`).
      - *Koffie (Sage/Jura/ECM/Rocket):* Oude modellen (bijv. Jura Impressa 10+ jaar oud) of meldingen van lekkage/storing/ontkalk-probleem → `resale_demand: "low"`.
@@ -601,9 +601,11 @@ def verify_valuation_rules(
     else:
         effective_price = listing.price_eur
 
-    # Factor in existing highest bid on Marktplaats/2dehands if higher
+    # Factor in existing highest bid AND seller's minimum bid floor on Marktplaats/2dehands
     if listing.highest_bid_eur is not None and listing.highest_bid_eur > 0:
         effective_price = max(effective_price or 0.0, listing.highest_bid_eur)
+    if listing.min_bid_eur is not None and listing.min_bid_eur > 0:
+        effective_price = max(effective_price or 0.0, listing.min_bid_eur)
 
     # Hidden gems are allowed even with "low" confidence (vague title/photos = often the best bargains!)
     required_conf = (
