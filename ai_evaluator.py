@@ -63,6 +63,23 @@ class AIValuation:
     estimated_weight_kg: float | None = None
     bmw_x3_fit: str | None = None
     bmw_x3_fit_note_nl: str | None = None
+    sell_speed: str = "fast"
+    sell_risk_nl: str | None = None
+
+
+def distance_extra_profit_eur(distance_km: float | None) -> float:
+    """
+    Extra required profit for long drives beyond 60 km straight-line (~1u40+ H&T):
+    +€2.00 per km straight-line above 60 km (+€50 per extra 25 km / ~40 min H&T).
+    - <= 60 km: +€0 (local <=30 km uses €100 base; 31-60 km uses €350 base)
+    -  80 km (~2u10 H&T): +€40
+    - 100 km (~2u40 H&T): +€80
+    - 140 km (~3u45 H&T): +€160
+    - 200 km (~5u15 H&T): +€280
+    """
+    if distance_km is None or distance_km <= 60.0:
+        return 0.0
+    return round((float(distance_km) - 60.0) * 2.0, 2)
 
 
 def required_profit_for_stake(
@@ -256,10 +273,20 @@ CRUCIALE REGELS (streng volgen):
      - *Apple / Audio / Gaming:* Oude Intel MacBooks (2012–2019), iCloud/MDM-lock, barst in scherm, losse lege doos, of namaak AirPods → afwijzen (`is_valid_resell_item: false` of `resale_demand: "low"`).
      - *Pokémon & Nintendo:* **PAS OP VOOR NAMAAK!** Gouden/regenboog AliExpress-kaarten, proxy's, nep-boosterboxen of bulk van alleen nieuwe common-kaartjes zonder waarde → `is_valid_resell_item: false`! Echte vintage verzamelingen (1999–2005), dure holo's/graded kaarten, sealed echte boxen, en Nintendo Switch OLED / GameCube / N64 / SNES / Game Boy / 3DS + originele topgames in goede staat → `resale_demand: "high"`.
      - *Tuin / BBQ / Design:* Gebarsten keramiek bij Kamado, robotmaaier zonder laadstation/pincode, merkloze imitatie-bureaustoel i.p.v. echte Herman Miller, oude Dyson V6/V7/V8 → `resale_demand: "low"`.
-3. **`resale_demand` (hoe snel verkoopbaar op 2dehands/Marktplaats):**
-   - `"high"`: Zeer gewild en verkoopt binnen dagen tot 2 weken (topmerken in nette staat, duidelijke inhoud/foto's).
-   - `"medium"`: Verkoopbaar met solide interesse, OF een vage advertentie / zoldervondst waarvan het producttype populair is maar de exacte details nog even nagevraagd moeten worden.
-   - `"low"`: Oud, zwaar, beschadigd, ontbrekende essentiële onderdelen, of lage vraag.
+3. **`resale_demand` & `sell_speed` (ALGEMENE WINKELDOCHTER- & VERKOOPSNELHEIDSCHECK — geldt voor ALLE categorieën!):**
+   - `resale_demand`:
+     - `"high"`: Zeer gewild met actieve zoekers op 2dehands/Marktplaats.
+     - `"medium"`: Solide interesse, OF een vage advertentie / zoldervondst waarvan het producttype populair is maar details nog nagevraagd moeten worden.
+     - `"low"`: Oud, versleten, kapot of amper vraag.
+   - `sell_speed` (realistische doorverkooptijd op 2dehands/Marktplaats — wees STRENG tegen winkeldochters!):
+     - `"fast"` (**≤ 2 weken**): Compleet, gangbaar merk/model/maat, grote kopersgroep, makkelijk op te halen of te verzenden (bijv. Concept2 PM5, complete dumbbellparen, Makita/Festool met accu's, Switch OLED, Sage Barista, Apple M1–M4, gewilde Pokémon holo's).
+     - `"moderate"` (**2–6 weken**): Prima verkoopbaar maar kleiner publiek of extra gedoe — bijv. groot demonteerbaar toestel (power rack, grote BBQ), niche topmerk, set met deels onpare/losse stukken naast een goede kern, of duurder toestel (>€1.500) met smallere markt.
+     - `"slow"` (**> 6 weken / WINKELDOCHTER — wordt automatisch afgewezen!**): Zet ALTIJD op `"slow"` bij één of meer van deze rode vlaggen:
+       - **Incompleet of onpaar:** vooral losse/onpare dumbbells, 1 enkele speaker i.p.v. paar, e-bike/gereedschap zonder accu/lader/sleutels, ontbrekende essentiële onderdelen.
+       - **Logistieke nachtmerrie / enkel zakelijk:** loodzwaar commercieel toestel (>150 kg / past niet door normale deur / 380V / vaste wateraansluiting) waar bijna geen particulier op biedt.
+       - **Incourante maat of te niche:** fietsmaat XS (<48 cm) of XXL (>62 cm), extreem niche/obscuur merk, of verouderd model waar bijna niemand op zoekt.
+       - **Defect / ongetest / veel werk aan:** foutmelding, lekkage, zware roest, gescheurde bekleding, "werking onbekend" bij een duur apparaat.
+   - `sell_risk_nl`: Als `sell_speed` `"moderate"` of `"slow"` is, geef in max 65 tekens de kernreden (bijv. `"Deels onpare dumbbells verkopen trager"` of `"Zwaar toestel (>160 kg), kleine kopersgroep"`). Bij `"fast"`, zet op `""`.
 4. **`is_valid_resell_item`:** `false` bij losse accessoires/kabels/hoezen, lege dozen, kleding, namaak/replica, duidelijk kapotte rommel of zakelijke nieuwprijzen.
 5. **`confidence` & `is_hidden_gem` (BELANGRIJK — VAGE ADVERTENTIES / HIDDEN GEMS):**
    - Verkopers die niet weten wat ze hebben zetten vaak **vage titels of weinig tekst** neer (*"oude kaarten van zolder"*, *"fitness spullen schuur opruiming"*, *"koffiemachine zilver"*, *"partij gereedschap van opa"*, *"bureaustoel zwart"*), onscherpe foto's of alleen *"bieden"*.
@@ -286,6 +313,8 @@ Antwoord UITSLUITEND met geldig JSON:
   "estimated_retail_eur": 0,
   "estimated_resale_eur": 0,
   "resale_demand": "high|medium|low",
+  "sell_speed": "fast|moderate|slow",
+  "sell_risk_nl": "",
   "confidence": "high|medium|low",
   "reasoning_nl": "string (max 2 nuchtere zinnen over echte marktwaarde, staat en risico's)",
   "suggested_opening_offer_eur": 0,
@@ -432,12 +461,13 @@ class GeminiValuator:
             if min_profit_override is not None
             else self.min_estimated_profit_eur
         )
+        dist_extra = distance_extra_profit_eur(listing.distance_from_home_km)
         min_resale_bidding = (
             float(min_resale_bidding_override)
             if min_resale_bidding_override is not None
             else self.min_resale_for_bidding_eur
         )
-        prompt = _build_prompt(listing, min_profit, self.min_roi_percent)
+        prompt = _build_prompt(listing, min_profit + dist_extra, self.min_roi_percent)
         img_limit = 5 if is_pokemon_listing(listing.search_name, listing.title) else self.max_images
         image_parts = (
             _fetch_images_inline_parts(listing, max_images=img_limit)
@@ -642,6 +672,23 @@ def verify_valuation_rules(
         bmw_x3_fit = "aanhanger_nodig"
     bmw_x3_fit_note = str(parsed.get("bmw_x3_fit_note_nl") or "").strip()[:70] or None
 
+    # General illiquidity / slow-mover filter across ALL categories:
+    # - "slow" (>6 weken / winkeldochter) -> ALWAYS rejected
+    # - "moderate" (2-6 weken) OR trailer-required bulky item -> requires +30% extra profit margin!
+    raw_speed = str(parsed.get("sell_speed") or "fast").strip().lower()
+    sell_speed = raw_speed if raw_speed in {"fast", "moderate", "slow"} else "fast"
+    sell_risk_nl = str(parsed.get("sell_risk_nl") or "").strip()[:70] or None
+    if sell_speed == "slow":
+        return None
+    if bmw_x3_fit == "aanhanger_nodig" and sell_speed == "fast":
+        sell_speed = "moderate"
+        if not sell_risk_nl:
+            sell_risk_nl = "Groot/zwaar (aanhanger nodig), kleinere kopersgroep"
+    speed_profit_multiplier = 1.30 if sell_speed == "moderate" else 1.0
+    effective_min_profit_eur = round(min_estimated_profit_eur * speed_profit_multiplier, 2)
+    effective_min_roi_pct = round(min_roi_percent * speed_profit_multiplier, 2)
+    dist_extra_eur = distance_extra_profit_eur(listing.distance_from_home_km)
+
     # Compute synchronized smart low opening offer
     raw_offer = parsed.get("suggested_opening_offer_eur")
     try:
@@ -649,9 +696,16 @@ def verify_valuation_rules(
     except (TypeError, ValueError):
         ai_offer = 0.0
 
-    max_offer_for_profit = max(50.0, resale - min_estimated_profit_eur - 50.0)
+    max_offer_for_profit = max(
+        50.0, resale - (effective_min_profit_eur + dist_extra_eur) - 50.0
+    )
     max_offer_for_roi = max(
-        50.0, max_stake_for_resale(resale, min_estimated_profit_eur, min_roi_percent)
+        50.0,
+        max_stake_for_resale(
+            max(0.0, resale - dist_extra_eur),
+            effective_min_profit_eur,
+            effective_min_roi_pct,
+        ),
     )
     max_offer_retail = max(50.0, retail * 0.40)
     capped_offer = min(max_offer_for_profit, max_offer_for_roi, max_offer_retail)
@@ -685,8 +739,11 @@ def verify_valuation_rules(
     if effective_price is not None:
         pct_of_retail = round((effective_price / retail) * 100.0, 1)
         est_profit = round(resale - effective_price, 0)
-        required_profit = required_profit_for_stake(
-            effective_price, min_estimated_profit_eur, min_roi_percent
+        required_profit = (
+            required_profit_for_stake(
+                effective_price, effective_min_profit_eur, effective_min_roi_pct
+            )
+            + dist_extra_eur
         )
         roi_pct = (
             round(((resale - effective_price) / effective_price) * 100.0, 0)
@@ -725,6 +782,8 @@ def verify_valuation_rules(
             estimated_weight_kg=est_weight_kg,
             bmw_x3_fit=bmw_x3_fit,
             bmw_x3_fit_note_nl=bmw_x3_fit_note,
+            sell_speed=sell_speed,
+            sell_risk_nl=sell_risk_nl if sell_speed != "fast" else None,
         )
 
     # Case B: True bidding with no price anywhere — hidden gems get slightly wider resale floor (0.75x)
@@ -733,11 +792,17 @@ def verify_valuation_rules(
         if (allow_hidden_gems and is_hidden_gem)
         else min_resale_for_bidding_eur
     )
+    if sell_speed == "moderate":
+        effective_min_bidding_resale *= 1.15
+    effective_min_bidding_resale += dist_extra_eur
     if resale < effective_min_bidding_resale:
         return None
     bid_profit = round(resale - suggested_offer, 0)
-    required_bid_profit = required_profit_for_stake(
-        suggested_offer, min_estimated_profit_eur, min_roi_percent
+    required_bid_profit = (
+        required_profit_for_stake(
+            suggested_offer, effective_min_profit_eur, effective_min_roi_pct
+        )
+        + dist_extra_eur
     )
     if bid_profit < required_bid_profit:
         return None
@@ -773,4 +838,6 @@ def verify_valuation_rules(
         estimated_weight_kg=est_weight_kg,
         bmw_x3_fit=bmw_x3_fit,
         bmw_x3_fit_note_nl=bmw_x3_fit_note,
+        sell_speed=sell_speed,
+        sell_risk_nl=sell_risk_nl if sell_speed != "fast" else None,
     )
