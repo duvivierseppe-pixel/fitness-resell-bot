@@ -701,6 +701,10 @@ def run_bot(
                     model_query=comp_query,
                     exclude_item_id=listing.item_id,
                     min_price_eur=max(25.0, valuation.estimated_resale_eur * 0.25),
+                    max_price_eur=max(
+                        valuation.estimated_retail_eur * 1.4,
+                        valuation.estimated_resale_eur * 2.2,
+                    ),
                     request_delay_seconds=request_delay,
                     target_condition=listing.condition,
                 )
