@@ -415,6 +415,14 @@ def format_deal_html(
         if ai.reasoning_nl:
             detail_lines.append(f"💡 <i>{html.escape(_clip(ai.reasoning_nl, 115))}</i>")
 
+        if ai.sell_speed == "moderate":
+            risk_txt = (
+                html.escape(_clip(ai.sell_risk_nl, 70))
+                if ai.sell_risk_nl
+                else "extra marge meegerekend"
+            )
+            detail_lines.append(f"⏳ <b>Trager (2–6 wk):</b> {risk_txt}")
+
         if ai.is_hidden_gem and ai.buyer_question_nl:
             q_txt = _clip(ai.buyer_question_nl.strip().strip('"').strip("'"), 75)
             if q_txt and not q_txt.endswith("?"):
